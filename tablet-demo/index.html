@@ -183,7 +183,12 @@
           </div>
           <button type="button" class="btn btn-ghost btn-sm" id="btn-change-pin">Αποθήκευση PIN</button>
           <button type="button" class="btn btn-ghost btn-sm" id="btn-backup-raw">Αντίγραφο δεδομένων (JSON)</button>
-          <p class="sheet-sub">Προεπιλογή PIN: 3111. Προαιρετικά κατεβάστε πλήρες JSON αντίγραφο (όλες οι ημέρες + ονόματα) για έξτρα ασφάλεια.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-restore-idb">Επαναφορά από αντίγραφο</button>
+          <label class="btn btn-ghost btn-sm" for="backup-file-input" style="display:inline-block;text-align:center;cursor:pointer">
+            Εισαγωγή JSON αντιγράφου
+          </label>
+          <input type="file" id="backup-file-input" accept="application/json,.json" hidden />
+          <p class="sheet-sub">Προεπιλογή PIN: 3111. Αν μετά από ενημέρωση χάθηκαν αφίξεις/αποχωρήσεις, δοκιμάστε <strong>Επαναφορά από αντίγραφο</strong> (IndexedDB στο ίδιο tablet) ή εισάγετε παλιό JSON.</p>
           <p class="kiosk-tip sheet-sub">
             Κλείδωμα tablet (καρφίτσωμα οθόνης / kiosk): δεν γίνεται μόνο από την εφαρμογή —
             <a href="../kiosk/" target="_blank" rel="noopener">οδηγίες Android</a>.

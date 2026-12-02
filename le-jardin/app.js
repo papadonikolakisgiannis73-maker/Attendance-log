@@ -7,7 +7,12 @@
   const IDB_NAME = "le-jardin-offline-db";
   const IDB_STORE = "kv";
   const IDB_BACKUP_KEY = "full-backup-v1";
+  // High-water backup: only grows. Used for admin restore / last-resort boot
+  // when both localStorage and full-backup-v1 are empty — never auto-clobber.
+  const IDB_SAFE_BACKUP_KEY = "full-backup-safe-v1";
   const DEFAULT_PIN = "3111";
+  // Blocks save/mirror until load() finishes so empty boot state cannot wipe storage.
+  let storageReady = false;
   const FREE_MANUAL_EDITS = 2;
 
   const DAYS_EL = [
@@ -139,6 +144,8 @@
     adminPinNew: document.getElementById("admin-pin-new"),
     btnChangePin: document.getElementById("btn-change-pin"),
     btnBackupRaw: document.getElementById("btn-backup-raw"),
+    btnRestoreIdb: document.getElementById("btn-restore-idb"),
+    backupFileInput: document.getElementById("backup-file-input"),
     newName: document.getElementById("new-name"),
     newShort: document.getElementById("new-short"),
     newDayrate: document.getElementById("new-dayrate"),
@@ -412,8 +419,12 @@
 
   function migrateSlotIntervals(slot) {
     if (!slot) return;
-    ensureIntervals(slot);
-    syncLegacyTimes(slot);
+    try {
+      ensureIntervals(slot);
+      syncLegacyTimes(slot);
+    } catch (_) {
+      /* keep legacy arrival/departure if intervals migrate fails */
+    }
   }
 
   function migrateDaySlots(day) {
@@ -472,6 +483,32 @@
     if (rb > ra) return b;
     if (ra > 0) return a;
     return a || b || null;
+  }
+
+  function attendanceRichness(att) {
+    if (!att || typeof att !== "object" || !att.days) return 0;
+    // Stamped slots dominate. Empty day shells (rollover) must NOT count as rich
+    // or empty boot payloads would bypass the refuse-wipe guard.
+    const stamps = countStampedSlots(att.days);
+    if (stamps === 0) return 0;
+    const dayCount = Object.keys(att.days).length;
+    return stamps * 1000 + dayCount;
+  }
+
+  function pickRicherAttendance(a, b) {
+    const ra = attendanceRichness(a);
+    const rb = attendanceRichness(b);
+    if (rb > ra) return b;
+    if (ra > 0) return a;
+    return a || b || null;
+  }
+
+  function backupAttendance(backup) {
+    return backup && backup.attendance ? backup.attendance : null;
+  }
+
+  function backupRoster(backup) {
+    return backup && backup.roster ? backup.roster : null;
   }
 
   function normalizeOverrides(raw) {
@@ -598,8 +635,65 @@
     );
   }
 
+  function combinedRichness(attendance, roster) {
+    return attendanceRichness(attendance) + rosterRichness(roster);
+  }
+
+  function backupCombinedRichness(backup) {
+    if (!backup || typeof backup !== "object") return 0;
+    return combinedRichness(backup.attendance, backup.roster);
+  }
+
+  /**
+   * Mirror in-memory truth to IDB — but NEVER replace a richer backup with an
+   * empty/weaker one (boot race / failed migrate must not wipe history).
+   * Also advances the monotonic safe high-water copy when richness grows.
+   */
   function mirrorBackupToIdb() {
-    return idbSet(IDB_BACKUP_KEY, fullBackupPayload()).catch(() => null);
+    if (!storageReady) return Promise.resolve(null);
+    const payload = fullBackupPayload();
+    const newRich = combinedRichness(payload.attendance, payload.roster);
+    return openIdb()
+      .then(
+        (db) =>
+          new Promise((resolve, reject) => {
+            const tx = db.transaction(IDB_STORE, "readwrite");
+            const store = tx.objectStore(IDB_STORE);
+            const readMain = store.get(IDB_BACKUP_KEY);
+            readMain.onsuccess = () => {
+              const existing = readMain.result || null;
+              const oldRich = backupCombinedRichness(existing);
+              // Refuse empty clobber of stamped history (boot race / bad migrate).
+              const newStamps = countStampedSlots(
+                payload.attendance && payload.attendance.days
+              );
+              const oldStamps = countStampedSlots(
+                existing && existing.attendance && existing.attendance.days
+              );
+              const refuseEmpty = newStamps === 0 && oldStamps > 0;
+              if (!refuseEmpty && (newRich > 0 || oldRich === 0)) {
+                store.put(payload, IDB_BACKUP_KEY);
+              }
+              const readSafe = store.get(IDB_SAFE_BACKUP_KEY);
+              readSafe.onsuccess = () => {
+                const safe = readSafe.result || null;
+                const safeRich = backupCombinedRichness(safe);
+                if (newRich >= safeRich && newRich > 0) {
+                  store.put(payload, IDB_SAFE_BACKUP_KEY);
+                }
+              };
+            };
+            tx.oncomplete = () => {
+              db.close();
+              resolve({ ok: true });
+            };
+            tx.onerror = () => {
+              db.close();
+              reject(tx.error);
+            };
+          })
+      )
+      .catch(() => null);
   }
 
   function requestPersistentStorage() {
@@ -613,6 +707,7 @@
   }
 
   function save() {
+    if (!storageReady) return;
     const payload = attendancePayload();
     try {
       writeLocalAttendance(payload);
@@ -623,6 +718,7 @@
   }
 
   function saveRoster() {
+    if (!storageReady) return;
     const payload = rosterPayload();
     try {
       writeLocalRoster(payload);
@@ -689,63 +785,66 @@
     let attendance = readLocalAttendance();
     let roster = readLocalRoster();
     let idbBackup = null;
-    let idbReadOk = false;
+    let idbSafe = null;
     try {
       idbBackup = await idbGet(IDB_BACKUP_KEY);
-      idbReadOk = true;
+      idbSafe = await idbGet(IDB_SAFE_BACKUP_KEY);
     } catch (_) {
       idbBackup = null;
-      idbReadOk = false;
+      idbSafe = null;
     }
 
-    const lsCount = countStampedSlots(attendance && attendance.days);
-    const idbCount = countStampedSlots(
-      idbBackup && idbBackup.attendance && idbBackup.attendance.days
-    );
-
-    if ((!attendance || lsCount === 0) && idbBackup && idbBackup.attendance && idbCount > 0) {
-      attendance = idbBackup.attendance;
-      try {
-        writeLocalAttendance(attendance);
-      } catch (_) {
-        /* still use in-memory */
-      }
-    } else if (attendance && idbCount > lsCount) {
-      attendance = idbBackup.attendance;
-      try {
-        writeLocalAttendance(attendance);
-      } catch (_) {
-        /* ignore */
-      }
+    // Prefer richer of LS vs main IDB. Safe high-water is last resort only
+    // (when both are empty) so intentional day clears are not undone on boot.
+    const idbAtt = backupAttendance(idbBackup);
+    const safeAtt = backupAttendance(idbSafe);
+    let chosen = pickRicherAttendance(attendance, idbAtt);
+    if (attendanceRichness(chosen) === 0 && attendanceRichness(safeAtt) > 0) {
+      chosen = safeAtt;
     }
+    attendance = chosen;
 
-    // Prefer richer roster — never let empty/default LS wipe IDB renames/adds.
-    const idbRoster = idbBackup && idbBackup.roster ? idbBackup.roster : null;
-    const chosenRoster = pickRicherRoster(roster, idbRoster);
-    if (chosenRoster && chosenRoster !== roster) {
-      roster = chosenRoster;
-      try {
-        writeLocalRoster(roster);
-      } catch (_) {
-        /* ignore */
-      }
-    } else {
-      roster = chosenRoster;
+    const idbRoster = backupRoster(idbBackup);
+    const safeRoster = backupRoster(idbSafe);
+    let chosenRoster = pickRicherRoster(roster, idbRoster);
+    if (rosterRichness(chosenRoster) === 0 && rosterRichness(safeRoster) > 0) {
+      chosenRoster = safeRoster;
     }
+    roster = chosenRoster;
 
     if (attendance) applyAttendanceData(attendance);
     if (roster) applyRosterData(roster);
 
+    // Migrate intervals in place (per-slot try/catch — never clear days on failure).
     try {
-      writeLocalAttendance(attendancePayload());
-      writeLocalRoster(rosterPayload());
+      Object.values(state.days || {}).forEach(migrateDaySlots);
+    } catch (_) {
+      /* keep raw days */
+    }
+
+    storageReady = true;
+
+    // Rewrite LS only when recovered truth is at least as rich (never empty over rich).
+    try {
+      const payload = attendancePayload();
+      const existingLs = readLocalAttendance();
+      if (attendanceRichness(payload) >= attendanceRichness(existingLs)) {
+        writeLocalAttendance(payload);
+      }
+      const rosterPay = rosterPayload();
+      const existingRoster = readLocalRoster();
+      if (rosterRichness(rosterPay) >= rosterRichness(existingRoster)) {
+        writeLocalRoster(rosterPay);
+      }
     } catch (_) {
       /* ignore */
     }
-    const localRich =
+
+    // Mirror only via guarded path (refuses empty wipe of richer IDB).
+    if (
       rosterRichness(rosterPayload()) > 0 ||
-      countStampedSlots(attendancePayload().days) > 0;
-    if (idbReadOk || localRich) {
+      countStampedSlots(attendancePayload().days) > 0
+    ) {
       await mirrorBackupToIdb();
     }
   }
@@ -764,7 +863,93 @@
     });
   }
 
+  function applyFullBackupObject(backup) {
+    if (!backup || typeof backup !== "object") return { ok: false, stamps: 0 };
+    const att = backup.attendance && backup.attendance.days
+      ? backup.attendance
+      : backup.days
+        ? backup
+        : null;
+    if (!att || !att.days) return { ok: false, stamps: 0 };
+    applyAttendanceData(att);
+    if (backup.roster) applyRosterData(backup.roster);
+    try {
+      Object.values(state.days || {}).forEach(migrateDaySlots);
+    } catch (_) {
+      /* keep */
+    }
+    const stamps = countStampedSlots(state.days);
+    try {
+      writeLocalAttendance(attendancePayload());
+      writeLocalRoster(rosterPayload());
+    } catch (_) {
+      /* ignore */
+    }
+    mirrorBackupToIdb();
+    updateContinueVisibility();
+    return { ok: stamps > 0 || Object.keys(state.days || {}).length > 0, stamps };
+  }
+
+  async function restoreFromIdbBackup() {
+    askPin("PIN admin για επαναφορά από αντίγραφο IndexedDB.", async () => {
+      try {
+        const main = await idbGet(IDB_BACKUP_KEY);
+        const safe = await idbGet(IDB_SAFE_BACKUP_KEY);
+        const bestAtt = pickRicherAttendance(
+          backupAttendance(main),
+          backupAttendance(safe)
+        );
+        const bestRoster = pickRicherRoster(
+          backupRoster(main),
+          backupRoster(safe)
+        );
+        if (!bestAtt || attendanceRichness(bestAtt) === 0) {
+          showToast("Δεν βρέθηκε αντίγραφο με παρουσίες στο IndexedDB");
+          return;
+        }
+        const result = applyFullBackupObject({
+          attendance: bestAtt,
+          roster: bestRoster,
+        });
+        showToast(
+          result.ok
+            ? `Επαναφορά OK — ${result.stamps} καταχωρήσεις`
+            : "Το αντίγραφο ήταν κενό"
+        );
+        if (state.view === "day" || state.view === "person") {
+          showDayScreen();
+        }
+      } catch (_) {
+        showToast("Αποτυχία επαναφοράς από IndexedDB");
+      }
+    });
+  }
+
+  function importBackupFromFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result || ""));
+        const result = applyFullBackupObject(data);
+        showToast(
+          result.ok
+            ? `Εισαγωγή OK — ${result.stamps} καταχωρήσεις`
+            : "Το αρχείο δεν είχε παρουσίες"
+        );
+        if (result.ok && (state.view === "day" || state.view === "person")) {
+          showDayScreen();
+        }
+      } catch (_) {
+        showToast("Άκυρο αρχείο JSON");
+      }
+    };
+    reader.onerror = () => showToast("Αποτυχία ανάγνωσης αρχείου");
+    reader.readAsText(file);
+  }
+
   function flushPersist() {
+    if (!storageReady) return;
     try {
       persistNotesIfNeeded();
       const payload = attendancePayload();
@@ -2350,6 +2535,19 @@
     if (els.btnBackupRaw) {
       els.btnBackupRaw.addEventListener("click", exportRawBackup);
     }
+    if (els.btnRestoreIdb) {
+      els.btnRestoreIdb.addEventListener("click", restoreFromIdbBackup);
+    }
+    if (els.backupFileInput) {
+      els.backupFileInput.addEventListener("change", () => {
+        const file = els.backupFileInput.files && els.backupFileInput.files[0];
+        els.backupFileInput.value = "";
+        if (!file) return;
+        askPin("PIN admin για εισαγωγή JSON αντιγράφου.", () => {
+          importBackupFromFile(file);
+        });
+      });
+    }
     els.adminSearch.addEventListener("input", renderAdminList);
     els.personNotes.addEventListener("change", persistNotes);
     els.personNotes.addEventListener("blur", persistNotes);
@@ -2384,11 +2582,16 @@
     ensureIntervals,
     allEmployees,
     exportRawBackup,
+    restoreFromIdbBackup,
+    importBackupFromFile,
+    applyFullBackupObject,
     flushPersist,
     STORE_NAME,
     todayKey,
     ensureBusinessDay,
     rollToBusinessToday,
+    attendanceRichness,
+    pickRicherAttendance,
   };
 
   load()
