@@ -104,6 +104,11 @@
           <p class="sheet-sub dayrate-helper" id="dayrate-status">ΑΝ ΕΙΣΑΙ ΗΜΕΡΟΜΙΣΘΙΟ</p>
         </div>
 
+        <div class="intervals-panel" id="intervals-panel" hidden>
+          <div class="intervals-label">Βάρδιες</div>
+          <div class="intervals-list" id="intervals-list"></div>
+        </div>
+
         <div class="time-block" id="clock-block">
           <button type="button" class="stamp-btn stamp-arrive" id="btn-arrive">
             ΑΦΙΞΗ
@@ -127,6 +132,10 @@
             <span class="time-chip-hint">πάτησε για διόρθωση</span>
           </button>
         </div>
+
+        <button type="button" class="btn btn-ghost" id="btn-new-shift" hidden>
+          Νέα βάρδια
+        </button>
 
         <p class="pin-hint" id="pin-hint">
           2 δωρεάν χειροκίνητες διορθώσεις ώρας ανά άτομο· μετά χρειάζεται PIN admin.

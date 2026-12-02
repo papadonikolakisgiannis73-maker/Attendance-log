@@ -580,6 +580,59 @@ button {
   font-size: 1rem;
 }
 
+.intervals-panel {
+  display: grid;
+  gap: 8px;
+}
+
+.intervals-label {
+  color: var(--muted);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.intervals-list {
+  display: grid;
+  gap: 6px;
+}
+
+.interval-row {
+  min-height: 52px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.78);
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.interval-row.active {
+  border-color: rgba(196, 138, 26, 0.55);
+  background: rgba(196, 138, 26, 0.12);
+}
+
+.interval-row .iv-index {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+  min-width: 1.5rem;
+}
+
+.interval-row .iv-range {
+  flex: 1;
+  font-size: 1.05rem;
+}
+
+.interval-row .iv-hours {
+  color: var(--ok);
+  font-size: 0.95rem;
+}
+
 .time-block {
   display: grid;
   gap: 10px;

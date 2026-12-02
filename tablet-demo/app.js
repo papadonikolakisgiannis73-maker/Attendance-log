@@ -81,6 +81,7 @@
     pickMode: "new",
     activeSlot: null,
     timeField: null,
+    intervalFocus: null,
     pinAction: null,
     deferredInstall: null,
   };
@@ -146,6 +147,9 @@
     dayratePanel: document.getElementById("dayrate-panel"),
     dayrateStatus: document.getElementById("dayrate-status"),
     btnDayrate: document.getElementById("btn-dayrate"),
+    intervalsPanel: document.getElementById("intervals-panel"),
+    intervalsList: document.getElementById("intervals-list"),
+    btnNewShift: document.getElementById("btn-new-shift"),
     clockBlock: document.getElementById("clock-block"),
     clockBlockLeave: document.getElementById("clock-block-leave"),
     btnArrive: document.getElementById("btn-arrive"),
@@ -296,6 +300,122 @@
     return `${whole}:${String(mins).padStart(2, "0")}`;
   }
 
+  function emptyInterval() {
+    return { arrival: null, departure: null };
+  }
+
+  function intervalHasAny(iv) {
+    return !!(iv && (iv.arrival || iv.departure));
+  }
+
+  function intervalComplete(iv) {
+    return !!(iv && iv.arrival && iv.departure);
+  }
+
+  /** Migrate legacy arrival/departure → intervals[0]; keep dual-read. */
+  function ensureIntervals(slot) {
+    if (!slot) return [];
+    if (!Array.isArray(slot.intervals) || slot.intervals.length === 0) {
+      if (slot.arrival || slot.departure) {
+        slot.intervals = [
+          {
+            arrival: slot.arrival || null,
+            departure: slot.departure || null,
+          },
+        ];
+      } else {
+        slot.intervals = [emptyInterval()];
+      }
+    } else {
+      slot.intervals = slot.intervals.map((iv) => ({
+        arrival: (iv && iv.arrival) || null,
+        departure: (iv && iv.departure) || null,
+      }));
+      if (!slot.intervals.length) slot.intervals = [emptyInterval()];
+    }
+    return slot.intervals;
+  }
+
+  /** Dual-write: top-level arrival/departure mirror intervals[0] for old readers. */
+  function syncLegacyTimes(slot) {
+    if (!slot) return;
+    const ivs = ensureIntervals(slot);
+    const first = ivs[0] || emptyInterval();
+    slot.arrival = first.arrival || null;
+    slot.departure = first.departure || null;
+  }
+
+  function pruneEmptyTrailingIntervals(slot) {
+    const ivs = ensureIntervals(slot);
+    while (ivs.length > 1 && !intervalHasAny(ivs[ivs.length - 1])) {
+      ivs.pop();
+    }
+  }
+
+  function calcSlotHours(slot) {
+    if (!slot || slot.dayRate) return null;
+    const ivs = ensureIntervals(slot);
+    let total = 0;
+    let any = false;
+    ivs.forEach((iv) => {
+      const h = calcHours(iv.arrival, iv.departure);
+      if (h != null) {
+        total += h;
+        any = true;
+      }
+    });
+    return any ? Math.round(total * 100) / 100 : null;
+  }
+
+  function formatIntervalsCompact(slot) {
+    if (!slot) return "χωρίς ώρες ακόμα";
+    const ivs = ensureIntervals(slot).filter(intervalHasAny);
+    if (!ivs.length) return "χωρίς ώρες ακόμα";
+    return ivs
+      .map((iv) => `${iv.arrival || "—"} → ${iv.departure || "—"}`)
+      .join(" · ");
+  }
+
+  function slotIntervalsPayload(slot) {
+    return ensureIntervals(slot)
+      .filter(intervalHasAny)
+      .map((iv) => ({
+        arrival: iv.arrival || null,
+        departure: iv.departure || null,
+        hours: calcHours(iv.arrival, iv.departure),
+      }));
+  }
+
+  function focusIntervalIndex(slot, preferred) {
+    const ivs = ensureIntervals(slot);
+    let idx =
+      preferred == null || preferred < 0 || preferred >= ivs.length
+        ? ivs.length - 1
+        : preferred;
+    state.intervalFocus = idx;
+    return ivs[idx];
+  }
+
+  function focusedInterval(slot) {
+    return focusIntervalIndex(slot, state.intervalFocus);
+  }
+
+  function startNewShift(slot) {
+    const ivs = ensureIntervals(slot);
+    const last = ivs[ivs.length - 1];
+    if (!intervalComplete(last)) {
+      if (!intervalHasAny(last)) {
+        state.intervalFocus = ivs.length - 1;
+        return { ok: true, created: false };
+      }
+      return { ok: false, reason: "finish" };
+    }
+    ivs.push(emptyInterval());
+    state.intervalFocus = ivs.length - 1;
+    syncLegacyTimes(slot);
+    return { ok: true, created: true };
+  }
+
   function escapeHtml(s) {
     return String(s)
       .replace(/&/g, "&amp;")
@@ -316,9 +436,21 @@
     };
   }
 
+  function migrateSlotIntervals(slot) {
+    if (!slot) return;
+    ensureIntervals(slot);
+    syncLegacyTimes(slot);
+  }
+
+  function migrateDaySlots(day) {
+    if (!day || !day.slots) return;
+    Object.values(day.slots).forEach(migrateSlotIntervals);
+  }
+
   function loadDayIntoState(key) {
     if (!state.days[key]) state.days[key] = emptyDay();
     const day = state.days[key];
+    migrateDaySlots(day);
     state.dateKey = key;
     state.slots = day.slots || {};
     day.slots = state.slots;
@@ -327,6 +459,7 @@
 
   function attendancePayload() {
     persistCurrentDayIntoHistory();
+    Object.values(state.days || {}).forEach(migrateDaySlots);
     return {
       currentDateKey: state.dateKey,
       days: state.days,
@@ -404,7 +537,18 @@
     Object.values(days).forEach((day) => {
       Object.values((day && day.slots) || {}).forEach((slot) => {
         if (!slot) return;
-        if (slot.empId || slot.arrival || slot.departure || slot.dayRate) n += 1;
+        const hasIv =
+          Array.isArray(slot.intervals) &&
+          slot.intervals.some((iv) => intervalHasAny(iv));
+        if (
+          slot.empId ||
+          slot.arrival ||
+          slot.departure ||
+          hasIv ||
+          slot.dayRate
+        ) {
+          n += 1;
+        }
       });
     });
     return n;
@@ -1017,6 +1161,7 @@
       dept: emp.dept,
       arrival: null,
       departure: null,
+      intervals: [emptyInterval()],
       notes: "",
       dayRate: false,
       dayRateEligible: isDayRateEligible(emp),
@@ -1028,21 +1173,61 @@
     showToast(`${emp.short} προστέθηκε`);
   }
 
+  function renderIntervalsList(slot) {
+    const ivs = ensureIntervals(slot);
+    const showList = ivs.some(intervalHasAny) || ivs.length > 1;
+    els.intervalsPanel.hidden = !!slot.dayRate || !showList;
+    els.intervalsList.innerHTML = "";
+    if (els.intervalsPanel.hidden) return;
+    ivs.forEach((iv, idx) => {
+      if (!intervalHasAny(iv) && idx !== state.intervalFocus) return;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className =
+        "interval-row" + (idx === state.intervalFocus ? " active" : "");
+      const h = calcHours(iv.arrival, iv.departure);
+      btn.innerHTML = `
+        <span class="iv-index">${idx + 1}</span>
+        <span class="iv-range">${escapeHtml(iv.arrival || "—")} → ${escapeHtml(iv.departure || "—")}</span>
+        <span class="iv-hours">${escapeHtml(h != null ? formatHours(h) : "—")}</span>
+      `;
+      btn.addEventListener("click", () => {
+        state.intervalFocus = idx;
+        openPerson(state.activeSlot);
+      });
+      els.intervalsList.appendChild(btn);
+    });
+  }
+
   function openPerson(slotKey) {
     const slot = state.slots[slotKey];
     if (!slot) return;
     state.activeSlot = slotKey;
+    ensureIntervals(slot);
+    syncLegacyTimes(slot);
+    if (
+      state.intervalFocus == null ||
+      state.intervalFocus < 0 ||
+      state.intervalFocus >= slot.intervals.length
+    ) {
+      state.intervalFocus = slot.intervals.length - 1;
+    }
+    const focused = focusedInterval(slot);
     const post = postForSlot(slotKey);
     els.personPost.textContent = post ? post.title : "";
     els.personName.textContent = slot.short;
     els.personDept.textContent = slot.name;
-    els.personArrive.textContent = slot.arrival || "—";
-    els.personLeave.textContent = slot.departure || "—";
+    els.personArrive.textContent = focused.arrival || "—";
+    els.personLeave.textContent = focused.departure || "—";
     els.personNotes.value = slot.notes || "";
+    renderIntervalsList(slot);
 
     const eligible = slot.dayRateEligible || isDayRateEligible(slot);
     els.dayratePanel.hidden = !eligible;
     els.dayrateStatus.textContent = "ΑΝ ΕΙΣΑΙ ΗΜΕΡΟΜΙΣΘΙΟ";
+    const last = slot.intervals[slot.intervals.length - 1];
+    const canNewShift = !slot.dayRate && intervalComplete(last);
+    if (els.btnNewShift) els.btnNewShift.hidden = !canNewShift;
     if (slot.dayRate) {
       els.hoursLabel.textContent = "Παρουσία";
       els.personHours.textContent = "1 ημέρα";
@@ -1051,9 +1236,7 @@
       els.clockBlockLeave.style.opacity = "0.45";
     } else {
       els.hoursLabel.textContent = "Σύνολο ωρών (και overnight)";
-      els.personHours.textContent = formatHours(
-        calcHours(slot.arrival, slot.departure)
-      );
+      els.personHours.textContent = formatHours(calcSlotHours(slot));
       els.btnDayrate.textContent = "Ημερομίσθιο (1)";
       els.clockBlock.style.opacity = "1";
       els.clockBlockLeave.style.opacity = "1";
@@ -1083,8 +1266,11 @@
     if (slot.dayRate) {
       slot.arrival = null;
       slot.departure = null;
+      slot.intervals = [emptyInterval()];
+      state.intervalFocus = 0;
       showToast("Ημερομίσθιο = 1");
     } else {
+      ensureIntervals(slot);
       showToast("Ώρες ενεργές");
     }
     save();
@@ -1099,10 +1285,22 @@
       showToast("Ακυρώστε πρώτα το ημερομίσθιο");
       return;
     }
-    slot.arrival = nowStamp();
+    const ivs = ensureIntervals(slot);
+    let last = ivs[ivs.length - 1];
+    if (intervalComplete(last)) {
+      ivs.push(emptyInterval());
+      last = ivs[ivs.length - 1];
+    }
+    last.arrival = nowStamp();
+    state.intervalFocus = ivs.length - 1;
+    syncLegacyTimes(slot);
     save();
     openPerson(state.activeSlot);
-    showToast(`Άφιξη ${slot.arrival}`);
+    showToast(
+      ivs.length > 1
+        ? `Άφιξη βάρδιας ${ivs.length}: ${last.arrival}`
+        : `Άφιξη ${last.arrival}`
+    );
   }
 
   function stampLeave() {
@@ -1113,10 +1311,40 @@
       showToast("Ακυρώστε πρώτα το ημερομίσθιο");
       return;
     }
-    slot.departure = nowStamp();
+    const ivs = ensureIntervals(slot);
+    let last = ivs[ivs.length - 1];
+    if (intervalComplete(last)) {
+      showToast("Ολοκληρωμένη βάρδια — πάτα Νέα βάρδια ή ΑΦΙΞΗ");
+      return;
+    }
+    if (!last.arrival) {
+      showToast("Πρώτα άφιξη");
+      return;
+    }
+    last.departure = nowStamp();
+    state.intervalFocus = ivs.length - 1;
+    syncLegacyTimes(slot);
     save();
     openPerson(state.activeSlot);
-    showToast(`Αποχώρηση ${slot.departure}`);
+    showToast(`Αποχώρηση ${last.departure}`);
+  }
+
+  function newShift() {
+    if (ensureBusinessDay()) return;
+    const slot = state.slots[state.activeSlot];
+    if (!slot) return;
+    if (slot.dayRate) {
+      showToast("Ακυρώστε πρώτα το ημερομίσθιο");
+      return;
+    }
+    const res = startNewShift(slot);
+    if (!res.ok) {
+      showToast("Ολοκλήρωσε πρώτα την τρέχουσα βάρδια");
+      return;
+    }
+    save();
+    openPerson(state.activeSlot);
+    showToast(res.created ? "Νέα βάρδια — πάτα ΑΦΙΞΗ" : "Έτοιμο για άφιξη");
   }
 
   function openTimePicker(field) {
@@ -1128,10 +1356,12 @@
     }
     const open = () => {
       state.timeField = field;
+      const focused = focusedInterval(slot);
       const label = field === "arrival" ? "Ώρα άφιξης" : "Ώρα αποχώρησης";
+      const n = (state.intervalFocus || 0) + 1;
       els.timePickerTitle.textContent = label;
-      els.timePickerSub.textContent = `${slot.short} · κάθε ${TIME_STEP} λεπτά`;
-      renderTimeList(slot[field]);
+      els.timePickerSub.textContent = `${slot.short} · βάρδια ${n} · κάθε ${TIME_STEP} λεπτά`;
+      renderTimeList(focused[field]);
       els.timePicker.classList.add("open");
       requestAnimationFrame(() => {
         const selected = els.timeList.querySelector(".time-item.selected");
@@ -1167,7 +1397,9 @@
     const slot = state.slots[state.activeSlot];
     const field = state.timeField;
     if (!slot || !field) return;
-    slot[field] = t;
+    const focused = focusedInterval(slot);
+    focused[field] = t;
+    syncLegacyTimes(slot);
     bumpManualEdit(slot);
     save();
     closeTimePicker();
@@ -1178,7 +1410,10 @@
   function clearTimeField() {
     const slot = state.slots[state.activeSlot];
     if (!slot || !state.timeField) return;
-    slot[state.timeField] = null;
+    const focused = focusedInterval(slot);
+    focused[state.timeField] = null;
+    pruneEmptyTrailingIntervals(slot);
+    syncLegacyTimes(slot);
     bumpManualEdit(slot);
     save();
     closeTimePicker();
@@ -1304,11 +1539,9 @@
             times = "ημερομίσθιο";
             hoursLabel = "1 ημέρα";
           } else {
-            times =
-              data.arrival || data.departure
-                ? `${data.arrival || "—"} → ${data.departure || "—"}`
-                : "χωρίς ώρες ακόμα";
-            hoursLabel = formatHours(calcHours(data.arrival, data.departure));
+            ensureIntervals(data);
+            times = formatIntervalsCompact(data);
+            hoursLabel = formatHours(calcSlotHours(data));
           }
           const noteMark = data.notes && data.notes.trim() ? " · σημ." : "";
           btn.innerHTML = `
@@ -1565,11 +1798,16 @@
           e.dayRate = true;
           e.stamped = true;
         } else {
-          const h = calcHours(slot.arrival, slot.departure);
+          ensureIntervals(slot);
+          const h = calcSlotHours(slot);
           if (h != null && h > 0) {
             e.hours += h;
             e.stamped = true;
-          } else if (slot.arrival || slot.departure) {
+          } else if (
+            slot.arrival ||
+            slot.departure ||
+            slot.intervals.some(intervalHasAny)
+          ) {
             e.stamped = true;
           }
         }
@@ -1833,6 +2071,10 @@
         const key = `${post.id}-${i}`;
         const data = state.slots[key];
         if (!data) continue;
+        ensureIntervals(data);
+        syncLegacyTimes(data);
+        const intervals = slotIntervalsPayload(data);
+        const first = intervals[0] || {};
         rows.push({
           post: post.title,
           postId: post.id,
@@ -1841,9 +2083,12 @@
           short: data.short,
           name: data.name,
           dept: data.dept,
-          arrival: data.arrival,
-          departure: data.departure,
-          hours: data.dayRate ? null : calcHours(data.arrival, data.departure),
+          // Legacy single pair = intervals[0] (E0xx / old readers).
+          arrival: first.arrival || null,
+          departure: first.departure || null,
+          intervals,
+          intervalsLabel: data.dayRate ? "" : formatIntervalsCompact(data),
+          hours: data.dayRate ? null : calcSlotHours(data),
           dayRate: !!data.dayRate,
           dayUnits: data.dayRate ? 1 : 0,
           notes: data.notes || "",
@@ -1861,7 +2106,7 @@
       <p>${state.lateEntry ? "Εκπρόθεσμη καταχώρηση · " : ""}Αποθήκευση: localStorage + IndexedDB σε αυτό το tablet</p>
       <table>
         <thead>
-          <tr><th>Πόστο</th><th>Όνομα</th><th>Άφιξη</th><th>Αποχώρηση</th><th>Ώρες / 1</th><th>Σημειώσεις</th></tr>
+          <tr><th>Πόστο</th><th>Όνομα</th><th>Βάρδιες</th><th>Ώρες / 1</th><th>Σημειώσεις</th></tr>
         </thead>
         <tbody>
           ${rows
@@ -1871,7 +2116,11 @@
                 : r.hours == null
                   ? ""
                   : String(r.hours);
-              return `<tr><td>${escapeHtml(r.post)}</td><td>${escapeHtml(r.short)}</td><td>${escapeHtml(r.arrival || "")}</td><td>${escapeHtml(r.departure || "")}</td><td>${escapeHtml(unit)}</td><td>${escapeHtml(r.notes)}</td></tr>`;
+              const blocks = r.dayRate
+                ? "ημερομίσθιο"
+                : r.intervalsLabel ||
+                  `${r.arrival || "—"} → ${r.departure || "—"}`;
+              return `<tr><td>${escapeHtml(r.post)}</td><td>${escapeHtml(r.short)}</td><td>${escapeHtml(blocks)}</td><td>${escapeHtml(unit)}</td><td>${escapeHtml(r.notes)}</td></tr>`;
             })
             .join("")}
         </tbody>
@@ -1918,7 +2167,7 @@
       ...payload.entries.map((r) => {
         const unit = r.dayRate
           ? "1 ημέρα"
-          : `${r.arrival || "—"}→${r.departure || "—"} (${r.hours ?? "—"})`;
+          : `${r.intervalsLabel || `${r.arrival || "—"}→${r.departure || "—"}`} (${r.hours ?? "—"})`;
         return `${r.post}: ${r.short} ${unit}${r.notes ? " · " + r.notes : ""}`;
       }),
       "",
@@ -2134,6 +2383,9 @@
     });
     els.btnArrive.addEventListener("click", stampArrive);
     els.btnLeave.addEventListener("click", stampLeave);
+    if (els.btnNewShift) {
+      els.btnNewShift.addEventListener("click", newShift);
+    }
     els.btnEditArrive.addEventListener("click", () => openTimePicker("arrival"));
     els.btnEditLeave.addEventListener("click", () => openTimePicker("departure"));
     els.btnDayrate.addEventListener("click", toggleDayRate);
@@ -2201,7 +2453,9 @@
     openPerson,
     POSTS,
     calcHours,
+    calcSlotHours,
     formatHours,
+    ensureIntervals,
     allEmployees,
     exportRawBackup,
     flushPersist,
