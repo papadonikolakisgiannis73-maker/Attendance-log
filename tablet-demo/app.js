@@ -17,7 +17,7 @@
   const DAYRATE_DEPTS = new Set(["DJ", "ΥΠΕΥΘΥΝΟΙ"]);
 
   const POSTS = [
-    { id: "servitores", title: "Σερβιτόροι", slots: 6, depts: ["SERVICE"] },
+    { id: "servitores", title: "Σερβιτόροι", slots: 16, depts: ["SERVICE"] },
     { id: "paso", title: "Πάσο", slots: 4, depts: ["SERVICE"] },
     { id: "voithei", title: "Βοηθοί", slots: 6, depts: ["SERVICE"] },
     { id: "boufes", title: "Μπουφές", slots: 3, depts: ["ΜΠΟΥΦΕ-ΜΠΑΡ"] },
