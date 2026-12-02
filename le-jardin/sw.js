@@ -2,7 +2,7 @@
 // attendance keys (le-jardin-attendance-v1, roster, IDB full-backup-v1 /
 // full-backup-safe-v1). Never clear LS/IDB on CACHE bump.
 const CACHE_PREFIX = "le-jardin-tablet-";
-const CACHE = "le-jardin-tablet-r1-v12";
+const CACHE = "le-jardin-tablet-r1-v13";
 const PRECACHE = [
   "./",
   "./index.html",
