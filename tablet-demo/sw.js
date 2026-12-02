@@ -1,7 +1,8 @@
 // App-shell cache only. Bumping CACHE must NEVER clear localStorage / IndexedDB
-// attendance keys (parousiologio-offline-demo-v2, roster, IDB full-backup-v1).
+// attendance keys (parousiologio-offline-demo-v2, roster, IDB full-backup-v1 /
+// full-backup-safe-v1). Never clear LS/IDB on CACHE bump.
 const CACHE_PREFIX = "parousiologio-tablet-";
-const CACHE = "parousiologio-tablet-r4-v17";
+const CACHE = "parousiologio-tablet-r4-v18";
 const PRECACHE = [
   "./",
   "./index.html",
