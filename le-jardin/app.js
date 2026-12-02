@@ -579,6 +579,26 @@
     localStorage.setItem(ROSTER_KEY, JSON.stringify(payload));
   }
 
+  /**
+   * Never replace a stamped localStorage history with an empty payload
+   * (boot race / failed migrate / empty save). Intentional single-day clear
+   * that still leaves other days stamped is allowed.
+   */
+  function refuseEmptyAttendanceOverwrite(nextPayload, existingPayload) {
+    const newStamps = countStampedSlots(nextPayload && nextPayload.days);
+    const oldStamps = countStampedSlots(existingPayload && existingPayload.days);
+    return newStamps === 0 && oldStamps > 0;
+  }
+
+  function writeLocalAttendanceGuarded(payload) {
+    const existing = readLocalAttendance();
+    if (refuseEmptyAttendanceOverwrite(payload, existing)) {
+      return { wrote: false, refused: true };
+    }
+    writeLocalAttendance(payload);
+    return { wrote: true, refused: false };
+  }
+
   function openIdb() {
     return new Promise((resolve, reject) => {
       if (!("indexedDB" in window)) {
@@ -648,6 +668,7 @@
    * Mirror in-memory truth to IDB — but NEVER replace a richer backup with an
    * empty/weaker one (boot race / failed migrate must not wipe history).
    * Also advances the monotonic safe high-water copy when richness grows.
+   * On refuse-empty, promote existing main → safe if safe is weaker.
    */
   function mirrorBackupToIdb() {
     if (!storageReady) return Promise.resolve(null);
@@ -678,6 +699,13 @@
               readSafe.onsuccess = () => {
                 const safe = readSafe.result || null;
                 const safeRich = backupCombinedRichness(safe);
+                if (refuseEmpty) {
+                  // Protect richer main into safe high-water; never write empty.
+                  if (existing && oldRich > safeRich) {
+                    store.put(existing, IDB_SAFE_BACKUP_KEY);
+                  }
+                  return;
+                }
                 if (newRich >= safeRich && newRich > 0) {
                   store.put(payload, IDB_SAFE_BACKUP_KEY);
                 }
@@ -710,7 +738,7 @@
     if (!storageReady) return;
     const payload = attendancePayload();
     try {
-      writeLocalAttendance(payload);
+      writeLocalAttendanceGuarded(payload);
     } catch (_) {
       showToast("Αποθήκευση localStorage απέτυχε — δοκιμάστε αντίγραφο JSON");
     }
@@ -828,7 +856,10 @@
     try {
       const payload = attendancePayload();
       const existingLs = readLocalAttendance();
-      if (attendanceRichness(payload) >= attendanceRichness(existingLs)) {
+      if (
+        !refuseEmptyAttendanceOverwrite(payload, existingLs) &&
+        attendanceRichness(payload) >= attendanceRichness(existingLs)
+      ) {
         writeLocalAttendance(payload);
       }
       const rosterPay = rosterPayload();
@@ -953,12 +984,42 @@
     try {
       persistNotesIfNeeded();
       const payload = attendancePayload();
-      writeLocalAttendance(payload);
+      writeLocalAttendanceGuarded(payload);
       writeLocalRoster(rosterPayload());
     } catch (_) {
       /* ignore */
     }
     mirrorBackupToIdb();
+  }
+
+  const BACKUP_NUDGE_DAY_KEY = "le-jardin-backup-nudge-day";
+
+  /** Once per business day after the first stamp — remind admin JSON backup. */
+  function maybeNudgeBackupAfterFirstStamp() {
+    const day = state.dateKey;
+    if (!day) return;
+    const dayStamps = countStampedSlots({
+      [day]: state.days[day] || { slots: state.slots },
+    });
+    if (dayStamps < 1) return;
+    try {
+      if (localStorage.getItem(BACKUP_NUDGE_DAY_KEY) === day) return;
+      localStorage.setItem(BACKUP_NUDGE_DAY_KEY, day);
+    } catch (_) {
+      if (maybeNudgeBackupAfterFirstStamp._done === day) return;
+      maybeNudgeBackupAfterFirstStamp._done = day;
+    }
+    showToast(
+      "Σημαντικό: Ονόματα / PIN → Αντίγραφο δεδομένων (JSON) — φύλαξη εκτός tablet",
+      5000
+    );
+  }
+
+  function nudgeBackupOnAdmin() {
+    showToast(
+      "Κάντε Αντίγραφο δεδομένων (JSON) και φυλάξτε το — μην διαγράφετε δεδομένα ιστότοπου",
+      4500
+    );
   }
 
   function isDayRateEligible(empOrSlot) {
@@ -1435,6 +1496,7 @@
         ? `Άφιξη βάρδιας ${ivs.length}: ${last.arrival}`
         : `Άφιξη ${last.arrival}`
     );
+    maybeNudgeBackupAfterFirstStamp();
   }
 
   function stampLeave() {
@@ -1461,6 +1523,7 @@
     save();
     openPerson(state.activeSlot);
     showToast(`Αποχώρηση ${last.departure}`);
+    maybeNudgeBackupAfterFirstStamp();
   }
 
   function newShift() {
@@ -1634,15 +1697,22 @@
     askPin("PIN admin για καθαρισμό ημέρας.", () => {
       if (
         !confirm(
-          "Καθαρισμός ημέρας; Θα σβηστούν όλα τα ονόματα και οι ώρες αυτής της ημέρας σε αυτό το tablet."
+          "Καθαρισμός ημέρας; Θα σβηστούν όλα τα ονόματα και οι ώρες αυτής της ημέρας σε αυτό το tablet. Οι άλλες ημέρες / μήνας μένουν."
         )
       ) {
         return;
       }
+      const key = state.dateKey;
+      if (!key) return;
+      // Only the current day — never wipe state.days wholesale / other months.
+      const preserved = { ...state.days };
       state.slots = {};
+      state.lateEntry = false;
+      preserved[key] = { slots: state.slots, lateEntry: false };
+      state.days = preserved;
       save();
       renderBoard();
-      showToast("Η ημέρα καθαρίστηκε");
+      showToast("Η ημέρα καθαρίστηκε (μόνο σήμερα)");
       updateContinueVisibility();
     });
   }
@@ -1709,6 +1779,7 @@
       els.adminPinNew.value = "";
       renderAdminList();
       setView("names");
+      nudgeBackupOnAdmin();
     });
   }
 
@@ -2566,6 +2637,8 @@
     });
     window.addEventListener("focus", () => ensureBusinessDay());
     window.addEventListener("pagehide", flushPersist);
+    window.addEventListener("beforeunload", flushPersist);
+    window.addEventListener("freeze", flushPersist);
   }
 
   window.__DEMO__ = {
@@ -2592,6 +2665,10 @@
     rollToBusinessToday,
     attendanceRichness,
     pickRicherAttendance,
+    refuseEmptyAttendanceOverwrite,
+    writeLocalAttendanceGuarded,
+    countStampedSlots,
+    clearDay,
   };
 
   load()
