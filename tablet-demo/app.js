@@ -1202,10 +1202,13 @@
   function openPerson(slotKey) {
     const slot = state.slots[slotKey];
     if (!slot) return;
+    const switching = state.activeSlot !== slotKey;
     state.activeSlot = slotKey;
     ensureIntervals(slot);
     syncLegacyTimes(slot);
+    // Opening another person (or invalid focus) → current/last βάρδια.
     if (
+      switching ||
       state.intervalFocus == null ||
       state.intervalFocus < 0 ||
       state.intervalFocus >= slot.intervals.length
@@ -2379,6 +2382,7 @@
     els.btnBackMonth.addEventListener("click", goHome);
     els.btnBackDay.addEventListener("click", () => {
       persistNotes();
+      state.intervalFocus = null;
       showDayScreen();
     });
     els.btnArrive.addEventListener("click", stampArrive);
