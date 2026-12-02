@@ -2,7 +2,7 @@
 // attendance keys (parousiologio-offline-demo-v2, roster, IDB full-backup-v1 /
 // full-backup-safe-v1). Never clear LS/IDB on CACHE bump.
 const CACHE_PREFIX = "parousiologio-tablet-";
-const CACHE = "parousiologio-tablet-r4-v19";
+const CACHE = "parousiologio-tablet-r4-v20";
 const PRECACHE = [
   "./",
   "./index.html",
