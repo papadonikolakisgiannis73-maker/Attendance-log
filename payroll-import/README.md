@@ -63,3 +63,7 @@ python import_hours.py --xlsx ΜΙΣΘΟΔΟΣΙΑ.xlsx --remap-apply
 | `--prepare --out …` | Αντίγραφο με φύλλο `_IMPORT_META` |
 
 Δείγμα: `sample/parousiologio-month-2026-11.json`
+
+## Σπαστό ωράριο (πολλαπλά intervals)
+
+Το tablet μπορεί να κρατάει **πολλές βάρδιες** την ίδια ημέρα στο ίδιο άτομο/πόστο. Το `payroll-month-v1` JSON **δεν αλλάζει σχήμα** για E0xx: το `days[].hours` είναι το **άθροισμα** όλων των intervals της ημέρας (και overnight). Το import συνεχίζει να διαβάζει μόνο `hours` / `dayRate` / `dayBreakdown` — όχι λίστα intervals.
