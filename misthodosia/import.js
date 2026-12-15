@@ -428,10 +428,22 @@
   function parseExportText(text, filename) {
     const raw = String(text || "").replace(/^\uFEFF/, "").trim();
     if (!raw) throw new Error("Κενό αρχείο / κείμενο εξαγωγής.");
+    // Binary Excel/ZIP dropped into the JSON slot
+    if (raw.charCodeAt(0) === 0x50 && raw.charCodeAt(1) === 0x4b) {
+      throw new Error(
+        "Αυτό είναι αρχείο Excel/ZIP, όχι JSON. Στο βήμα 1 βάλε το .json από «JSON μισθοδ.»· το .xlsx μπαίνει στο βήμα 2."
+      );
+    }
     if (raw.startsWith("{") || raw.startsWith("[")) {
-      const data = JSON.parse(raw);
-      if (Array.isArray(data)) return { rows: data };
-      return data;
+      try {
+        const data = JSON.parse(raw);
+        if (Array.isArray(data)) return { rows: data };
+        return data;
+      } catch (e) {
+        throw new Error(
+          "Το αρχείο μοιάζει με JSON αλλά δεν διαβάζεται. Ξανακατέβασε «JSON μισθοδ.» από το tablet ή επικόλλησε το κείμενο."
+        );
+      }
     }
     const lower = (filename || "").toLowerCase();
     if (lower.endsWith(".csv") || raw.includes("Κωδικός") || raw.includes(";")) {
@@ -538,7 +550,63 @@
     const XlsxPopulate = global.XlsxPopulate;
     if (!XlsxPopulate) throw new Error("Δεν φορτώθηκε η βιβλιοθήκη Excel.");
 
-    const wb = await XlsxPopulate.fromDataAsync(xlsxBuffer);
+    // Password-protected OOXML is OLE (D0CF…) with EncryptedPackage — JSZip then fails.
+    if (xlsxBuffer && xlsxBuffer.byteLength >= 8) {
+      const u8 = new Uint8Array(xlsxBuffer);
+      const ole =
+        u8[0] === 0xd0 &&
+        u8[1] === 0xcf &&
+        u8[2] === 0x11 &&
+        u8[3] === 0xe0;
+      if (ole) {
+        const utf16le = (s) => {
+          const out = new Uint8Array(s.length * 2);
+          for (let i = 0; i < s.length; i++) {
+            const c = s.charCodeAt(i);
+            out[i * 2] = c & 0xff;
+            out[i * 2 + 1] = (c >> 8) & 0xff;
+          }
+          return out;
+        };
+        const hasBytes = (needle) => {
+          outer: for (let i = 0; i <= u8.length - needle.length; i++) {
+            for (let j = 0; j < needle.length; j++) {
+              if (u8[i + j] !== needle[j]) continue outer;
+            }
+            return true;
+          }
+          return false;
+        };
+        if (
+          hasBytes(utf16le("EncryptedPackage")) ||
+          hasBytes(utf16le("EncryptionInfo"))
+        ) {
+          throw new Error(
+            "Το Excel είναι κλειδωμένο με κωδικό. Άνοιξέ το στο Excel, βγάλε τον κωδικό, Αποθήκευση ως .xlsx χωρίς κωδικό, και ξαναδοκίμασε."
+          );
+        }
+        throw new Error(
+          "Το αρχείο μοιάζει με παλιό/κλειδωμένο Excel (.xls), όχι ανοιχτό .xlsx. Κάνε «Αποθήκευση ως» → .xlsx χωρίς κωδικό."
+        );
+      }
+    }
+
+    let wb;
+    try {
+      wb = await XlsxPopulate.fromDataAsync(xlsxBuffer);
+    } catch (e) {
+      const msg = String((e && e.message) || e || "");
+      if (/central directory|is this a zip|JSZip|Corrupt zip|Can't find end/i.test(msg)) {
+        throw new Error(
+          "Το Excel δεν ανοίγει ως .xlsx (συχνά κλειδωμένο με κωδικό ή λάθος αρχείο). Βγάλε κωδικό → Αποθήκευση ως .xlsx · JSON μόνο στο βήμα 1."
+        );
+      }
+      throw new Error(
+        msg
+          ? `Αποτυχία ανοίγματος Excel: ${msg}`
+          : "Αποτυχία ανοίγματος Excel. Βεβαιώσου ότι είναι .xlsx ΜΙΣΘΟΔΟΣΙΑ χωρίς κωδικό."
+      );
+    }
     const report = applyImport(wb, month, people, !!force);
     const outBuf = await wb.outputAsync();
     const outName = `ΜΙΣΘΟΔΟΣΙΑ-2026-${String(month).padStart(2, "0")}-με-ώρες.xlsx`;
