@@ -1,6 +1,10 @@
 (() => {
-  // Stable data keys — never rename/bump these on SW/cache updates.
+  // Stable data keys — never rename/bump these on SW/cache updates (r1-vN etc.).
+  // Cache version bumps must only refresh the app shell, never wipe attendance.
   // Separate from tablet-demo (STORE 311) so both apps can share one device.
+  // Durability contract (mirrors STORE 311 tablet-demo):
+  //   dual backup LS + IDB, refuse empty overwrite, safe high-water,
+  //   intervals[] σπαστό, business day 05:00, renamed roster overrides survive boot.
   const STORE_NAME = "Le Jardin";
   const STORAGE_KEY = "le-jardin-attendance-v1";
   const ROSTER_KEY = "le-jardin-roster-v1";
@@ -599,6 +603,25 @@
     return { wrote: true, refused: false };
   }
 
+  /**
+   * Never replace a richer roster (renames / custom names / PIN) with an empty
+   * payload on boot race or empty save — renamed names must survive refresh.
+   */
+  function refuseEmptyRosterOverwrite(nextPayload, existingPayload) {
+    return (
+      rosterRichness(nextPayload) === 0 && rosterRichness(existingPayload) > 0
+    );
+  }
+
+  function writeLocalRosterGuarded(payload) {
+    const existing = readLocalRoster();
+    if (refuseEmptyRosterOverwrite(payload, existing)) {
+      return { wrote: false, refused: true };
+    }
+    writeLocalRoster(payload);
+    return { wrote: true, refused: false };
+  }
+
   function openIdb() {
     return new Promise((resolve, reject) => {
       if (!("indexedDB" in window)) {
@@ -749,7 +772,7 @@
     if (!storageReady) return;
     const payload = rosterPayload();
     try {
-      writeLocalRoster(payload);
+      writeLocalRosterGuarded(payload);
     } catch (_) {
       showToast("Αποθήκευση ονομάτων απέτυχε");
     }
@@ -864,7 +887,10 @@
       }
       const rosterPay = rosterPayload();
       const existingRoster = readLocalRoster();
-      if (rosterRichness(rosterPay) >= rosterRichness(existingRoster)) {
+      if (
+        !refuseEmptyRosterOverwrite(rosterPay, existingRoster) &&
+        rosterRichness(rosterPay) >= rosterRichness(existingRoster)
+      ) {
         writeLocalRoster(rosterPay);
       }
     } catch (_) {
@@ -2667,6 +2693,9 @@
     pickRicherAttendance,
     refuseEmptyAttendanceOverwrite,
     writeLocalAttendanceGuarded,
+    refuseEmptyRosterOverwrite,
+    writeLocalRosterGuarded,
+    rosterRichness,
     countStampedSlots,
     clearDay,
   };
