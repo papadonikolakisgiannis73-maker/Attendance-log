@@ -21,14 +21,14 @@
     <main class="panel">
       <section class="step">
         <label class="step-label" for="json-file">1. JSON μήνα από το tablet</label>
-        <p class="hint">Στο tablet: Μήνας → <strong>JSON μισθοδ.</strong> · ή επικόλλησε το κείμενο από κάτω.</p>
+        <p class="hint">Στο tablet: Μήνας → <strong>JSON μισθοδ.</strong> (αρχείο <code>.json</code>) · ή επικόλλησε το κείμενο από κάτω. <em>Όχι</em> το Excel εδώ.</p>
         <input type="file" id="json-file" accept=".json,.csv,application/json,text/csv,text/plain" />
         <textarea id="json-paste" rows="5" placeholder='Εναλλακτικά επικόλλησε εδώ το JSON…'></textarea>
       </section>
 
       <section class="step">
         <label class="step-label" for="xlsx-file">2. Αρχείο ΜΙΣΘΟΔΟΣΙΑ (.xlsx)</label>
-        <p class="hint">Το Excel μισθοδοσίας στον υπολογιστή σου (π.χ. ΜΙΣΘΟΔΟΣΙΑ 2026.xlsx).</p>
+        <p class="hint">Το Excel μισθοδοσίας στον υπολογιστή σου (π.χ. ΜΙΣΘΟΔΟΣΙΑ 2026.xlsx) — <em>όχι</em> το JSON από το tablet.</p>
         <input type="file" id="xlsx-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
         <p class="file-name" id="xlsx-name" hidden></p>
       </section>

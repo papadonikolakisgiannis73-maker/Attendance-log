@@ -428,10 +428,22 @@
   function parseExportText(text, filename) {
     const raw = String(text || "").replace(/^\uFEFF/, "").trim();
     if (!raw) throw new Error("Κενό αρχείο / κείμενο εξαγωγής.");
+    // Binary Excel/ZIP dropped into the JSON slot
+    if (raw.charCodeAt(0) === 0x50 && raw.charCodeAt(1) === 0x4b) {
+      throw new Error(
+        "Αυτό είναι αρχείο Excel/ZIP, όχι JSON. Στο βήμα 1 βάλε το .json από «JSON μισθοδ.»· το .xlsx μπαίνει στο βήμα 2."
+      );
+    }
     if (raw.startsWith("{") || raw.startsWith("[")) {
-      const data = JSON.parse(raw);
-      if (Array.isArray(data)) return { rows: data };
-      return data;
+      try {
+        const data = JSON.parse(raw);
+        if (Array.isArray(data)) return { rows: data };
+        return data;
+      } catch (e) {
+        throw new Error(
+          "Το αρχείο μοιάζει με JSON αλλά δεν διαβάζεται. Ξανακατέβασε «JSON μισθοδ.» από το tablet ή επικόλλησε το κείμενο."
+        );
+      }
     }
     const lower = (filename || "").toLowerCase();
     if (lower.endsWith(".csv") || raw.includes("Κωδικός") || raw.includes(";")) {
@@ -538,7 +550,22 @@
     const XlsxPopulate = global.XlsxPopulate;
     if (!XlsxPopulate) throw new Error("Δεν φορτώθηκε η βιβλιοθήκη Excel.");
 
-    const wb = await XlsxPopulate.fromDataAsync(xlsxBuffer);
+    let wb;
+    try {
+      wb = await XlsxPopulate.fromDataAsync(xlsxBuffer);
+    } catch (e) {
+      const msg = String((e && e.message) || e || "");
+      if (/central directory|is this a zip|JSZip|Corrupt zip|Can't find end/i.test(msg)) {
+        throw new Error(
+          "Το αρχείο στο βήμα 2 δεν είναι Excel (.xlsx). Συχνά μπαίνει κατά λάθος το JSON του tablet — βάλε το .json στο βήμα 1 και το ΜΙΣΘΟΔΟΣΙΑ.xlsx στο βήμα 2."
+        );
+      }
+      throw new Error(
+        msg
+          ? `Αποτυχία ανοίγματος Excel: ${msg}`
+          : "Αποτυχία ανοίγματος Excel. Βεβαιώσου ότι είναι .xlsx ΜΙΣΘΟΔΟΣΙΑ."
+      );
+    }
     const report = applyImport(wb, month, people, !!force);
     const outBuf = await wb.outputAsync();
     const outName = `ΜΙΣΘΟΔΟΣΙΑ-2026-${String(month).padStart(2, "0")}-με-ώρες.xlsx`;
