@@ -33,6 +33,54 @@
     return u8[0] === 0x50 && u8[1] === 0x4b && (u8[2] === 0x03 || u8[2] === 0x05);
   }
 
+  function looksLikeOleMagic(buf) {
+    // Compound File Binary / OLE: D0 CF 11 E0 A1 B1 1A E1
+    // Used by password-protected .xlsx and legacy .xls
+    if (!buf || buf.byteLength < 8) return false;
+    const u8 = new Uint8Array(buf);
+    return (
+      u8[0] === 0xd0 &&
+      u8[1] === 0xcf &&
+      u8[2] === 0x11 &&
+      u8[3] === 0xe0 &&
+      u8[4] === 0xa1 &&
+      u8[5] === 0xb1 &&
+      u8[6] === 0x1a &&
+      u8[7] === 0xe1
+    );
+  }
+
+  function bufferContainsBytes(buf, needle) {
+    const u8 = new Uint8Array(buf || new ArrayBuffer(0));
+    if (!needle || !needle.length || u8.length < needle.length) return false;
+    outer: for (let i = 0; i <= u8.length - needle.length; i++) {
+      for (let j = 0; j < needle.length; j++) {
+        if (u8[i + j] !== needle[j]) continue outer;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function utf16leBytes(str) {
+    const out = new Uint8Array(str.length * 2);
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      out[i * 2] = c & 0xff;
+      out[i * 2 + 1] = (c >> 8) & 0xff;
+    }
+    return out;
+  }
+
+  function looksLikeEncryptedOffice(buf) {
+    // OLE directory names are UTF-16LE (e.g. E\0n\0c\0r\0y…)
+    return (
+      looksLikeOleMagic(buf) &&
+      (bufferContainsBytes(buf, utf16leBytes("EncryptedPackage")) ||
+        bufferContainsBytes(buf, utf16leBytes("EncryptionInfo")))
+    );
+  }
+
   function looksLikeJsonText(text) {
     const t = String(text || "").replace(/^\uFEFF/, "").trim();
     return t.startsWith("{") || t.startsWith("[");
@@ -71,6 +119,16 @@
         "Αυτό είναι JSON/κείμενο από το tablet — όχι το Excel μισθοδοσίας. Στο βήμα 1 βάλε το .json· εδώ βάλε το αρχείο ΜΙΣΘΟΔΟΣΙΑ (.xlsx) από τον υπολογιστή σου."
       );
     }
+    if (looksLikeEncryptedOffice(buf)) {
+      throw new Error(
+        "Το Excel είναι κλειδωμένο με κωδικό (EncryptedPackage). Άνοιξέ το στο Excel/LibreOffice, βγάλε τον κωδικό (Αρχείο → Πληροφορίες → Προστασία → Κρυπτογράφηση με κωδικό → άδειασε τον κωδικό), Αποθήκευση ως .xlsx χωρίς κωδικό, και ξαναφόρτωσέ το εδώ."
+      );
+    }
+    if (looksLikeOleMagic(buf)) {
+      throw new Error(
+        "Αυτό φαίνεται παλιό ή κλειδωμένο Excel (.xls / OLE), όχι ανοιχτό .xlsx. Άνοιξέ το στο Excel και κάνε «Αποθήκευση ως» → Βιβλίο Excel (.xlsx) χωρίς κωδικό."
+      );
+    }
     if (!looksLikeZipMagic(buf)) {
       // Peek as text: JSON often put in the Excel slot by mistake
       const u8 = new Uint8Array(buf || new ArrayBuffer(0));
@@ -87,7 +145,7 @@
         );
       }
       throw new Error(
-        "Το αρχείο δεν είναι έγκυρο Excel (.xlsx). Διάλεξε το ΜΙΣΘΟΔΟΣΙΑ ….xlsx από τον υπολογιστή σου (όχι το JSON του tablet)."
+        "Το αρχείο δεν είναι έγκυρο ανοιχτό Excel (.xlsx). Χρειάζεται .xlsx χωρίς κωδικό (όχι JSON, όχι κλειδωμένο αρχείο)."
       );
     }
   }
@@ -115,7 +173,7 @@
     if (
       /central directory|is this a zip|JSZip|Corrupt zip|Can't find end/i.test(msg)
     ) {
-      return "Το αρχείο στο βήμα 2 δεν είναι Excel (.xlsx). Συχνά μπαίνει κατά λάθος το JSON του tablet — βάλε το .json στο βήμα 1 και το ΜΙΣΘΟΔΟΣΙΑ.xlsx εδώ.";
+      return "Το Excel στο βήμα 2 δεν ανοίγει ως .xlsx (συχνά είναι κλειδωμένο με κωδικό). Άνοιξέ το στο Excel, βγάλε τον κωδικό, Αποθήκευση ως .xlsx χωρίς κωδικό — και βάλε το JSON μόνο στο βήμα 1.";
     }
     return msg || "Κάτι πήγε στραβά";
   }
