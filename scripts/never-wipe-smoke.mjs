@@ -3,6 +3,7 @@
  * Regression smoke: stamped attendance must never be lost via empty LS,
  * empty in-memory after migrate, or empty overwrite of richer IDB/LS.
  * Mirrors the guard algorithms in tablet-demo + le-jardin app.js.
+ * Also covers Le Jardin flat-roster split intervals and rename durability.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -13,6 +14,10 @@ const root = path.resolve(__dirname, "..");
 
 function intervalHasAny(iv) {
   return !!(iv && (iv.arrival || iv.departure));
+}
+
+function intervalComplete(iv) {
+  return !!(iv && iv.arrival && iv.departure);
 }
 
 function countStampedSlots(days) {
@@ -53,6 +58,29 @@ function refuseEmptyAttendanceOverwrite(nextPayload, existingPayload) {
   return newStamps === 0 && oldStamps > 0;
 }
 
+const DEFAULT_PIN = "3111";
+
+function rosterRichness(roster) {
+  if (!roster || typeof roster !== "object") return 0;
+  const custom = Array.isArray(roster.customEmployees)
+    ? roster.customEmployees.length
+    : 0;
+  const deactivated = Array.isArray(roster.deactivatedIds)
+    ? roster.deactivatedIds.length
+    : 0;
+  const overrides =
+    roster.overrides && typeof roster.overrides === "object"
+      ? Object.keys(roster.overrides).length
+      : 0;
+  const pinBonus =
+    roster.pin && String(roster.pin) !== DEFAULT_PIN ? 1 : 0;
+  return custom + deactivated + overrides + pinBonus;
+}
+
+function refuseEmptyRosterOverwrite(nextPayload, existingPayload) {
+  return rosterRichness(nextPayload) === 0 && rosterRichness(existingPayload) > 0;
+}
+
 function ensureIntervals(slot) {
   if (!slot.intervals || !Array.isArray(slot.intervals) || !slot.intervals.length) {
     slot.intervals = [
@@ -60,6 +88,24 @@ function ensureIntervals(slot) {
     ];
   }
   return slot.intervals;
+}
+
+function emptyInterval() {
+  return { arrival: null, departure: null };
+}
+
+/** Mirror stampArrive: complete last interval → push new; set arrival. */
+function stampArriveOnto(slot, time) {
+  const ivs = ensureIntervals(slot);
+  let last = ivs[ivs.length - 1];
+  if (intervalComplete(last)) {
+    ivs.push(emptyInterval());
+    last = ivs[ivs.length - 1];
+  }
+  last.arrival = time;
+  slot.arrival = ivs[0].arrival;
+  slot.departure = ivs[0].departure;
+  return ivs;
 }
 
 function migrateSlotIntervals(slot) {
@@ -182,13 +228,54 @@ const emptyShell = { currentDateKey: "2026-12-02", days: {} };
   );
 }
 
-// 6) Source guards present in both apps + SW bumped
+// 6) Le Jardin flat roster: second ΑΦΙΞΗ after complete interval keeps first
+{
+  const slot = {
+    empId: "LJ01",
+    short: "ΑΠΟΚΟΡΩΝΙΩΤΑΚΗ",
+    arrival: "11:00",
+    departure: "15:00",
+    intervals: [{ arrival: "11:00", departure: "15:00" }],
+  };
+  const ivs = stampArriveOnto(slot, "19:00");
+  assert(ivs.length === 2, "σπαστό: second interval created");
+  assert(ivs[0].arrival === "11:00" && ivs[0].departure === "15:00", "first interval intact");
+  assert(ivs[1].arrival === "19:00" && ivs[1].departure === null, "second interval open");
+  assert(slot.arrival === "11:00", "legacy arrival still mirrors intervals[0]");
+}
+
+// 7) Renamed roster overrides must not be wiped by empty boot payload
+{
+  const richRoster = {
+    customEmployees: [],
+    overrides: { LJ01: { name: "ΕΛΕΥΘΕΡΙΑ ΝΕΟ", short: "ΝΕΟ" } },
+    deactivatedIds: [],
+    pin: DEFAULT_PIN,
+  };
+  const emptyRoster = {
+    customEmployees: [],
+    overrides: {},
+    deactivatedIds: [],
+    pin: DEFAULT_PIN,
+  };
+  assert(rosterRichness(richRoster) === 1, "rename counts as roster richness");
+  assert(
+    refuseEmptyRosterOverwrite(emptyRoster, richRoster) === true,
+    "refuse empty roster overwrite of renamed overrides"
+  );
+  assert(
+    refuseEmptyRosterOverwrite(richRoster, emptyRoster) === false,
+    "allow rich roster overwrite of empty"
+  );
+}
+
+// 8) Source guards present in both apps + SW bumped
 {
   const apps = [
-    ["tablet-demo/app.js", "tablet-demo/sw.js", "r4-v19"],
-    ["le-jardin/app.js", "le-jardin/sw.js", "r1-v13"],
+    ["tablet-demo/app.js", "tablet-demo/sw.js", "r4-v20", false],
+    ["le-jardin/app.js", "le-jardin/sw.js", "r1-v14", true],
   ];
-  for (const [appRel, swRel, cacheVer] of apps) {
+  for (const [appRel, swRel, cacheVer, isLeJardin] of apps) {
     const app = fs.readFileSync(path.join(root, appRel), "utf8");
     const sw = fs.readFileSync(path.join(root, swRel), "utf8");
     for (const needle of [
@@ -201,8 +288,21 @@ const emptyShell = { currentDateKey: "2026-12-02", days: {} };
       "nudgeBackupOnAdmin",
       "beforeunload",
       "Η ημέρα καθαρίστηκε (μόνο σήμερα)",
+      "intervals",
+      "btn-new-shift",
+      "DAY_ROLLOVER_HOUR",
     ]) {
       assert(app.includes(needle), `${appRel} contains ${needle}`);
+    }
+    if (isLeJardin) {
+      for (const needle of [
+        "refuseEmptyRosterOverwrite",
+        "writeLocalRosterGuarded",
+        "flat-roster",
+        "le-jardin-attendance-v1",
+      ]) {
+        assert(app.includes(needle), `${appRel} contains ${needle}`);
+      }
     }
     assert(sw.includes(cacheVer), `${swRel} bumped to ${cacheVer}`);
     assert(
