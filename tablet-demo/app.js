@@ -772,6 +772,7 @@
       showToast("Αποθήκευση localStorage απέτυχε — δοκιμάστε αντίγραφο JSON");
     }
     mirrorBackupToIdb();
+    scheduleShopSync();
   }
 
   function saveRoster() {
@@ -783,6 +784,7 @@
       showToast("Αποθήκευση ονομάτων απέτυχε");
     }
     mirrorBackupToIdb();
+    scheduleShopSync();
   }
 
   function applyAttendanceData(data) {
@@ -918,6 +920,7 @@
     ) {
       await mirrorBackupToIdb();
     }
+    scheduleShopSync();
   }
 
   async function exportRawBackup() {
@@ -1030,6 +1033,7 @@
       /* ignore */
     }
     mirrorBackupToIdb();
+    scheduleShopSync();
   }
 
   const BACKUP_NUDGE_DAY_KEY = "parousiologio-backup-nudge-day";
@@ -2616,9 +2620,67 @@
     setupKioskGuards();
   }
 
+  let shopSyncTimer = 0;
+
+  function phonePageUrl() {
+    const path = location.pathname.replace(/index\.html$/i, "");
+    const base = location.origin + (path.endsWith("/") ? path : path + "/");
+    return base + "phone.html";
+  }
+
+  function paintHomeQr(url) {
+    const label = document.getElementById("home-qr-url");
+    const img = document.getElementById("home-qr-img");
+    if (label) label.textContent = url;
+    if (!img || typeof qrcode !== "function") return;
+    try {
+      const qr = qrcode(0, "M");
+      qr.addData(url);
+      qr.make();
+      img.src = qr.createDataURL(6, 2);
+    } catch (_) {
+      /* QR stays blank if the library fails */
+    }
+  }
+
+  function renderHomeQr() {
+    const shopPhone = "http://10.0.0.97:8787/phone.html";
+    const startUrl = location.hostname.endsWith("github.io") ? shopPhone : phonePageUrl();
+    paintHomeQr(startUrl);
+    fetch("api/info", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((info) => {
+        if (info && info.phoneUrl) paintHomeQr(info.phoneUrl);
+      })
+      .catch(() => {});
+  }
+
+  function scheduleShopSync() {
+    if (!storageReady) return;
+    clearTimeout(shopSyncTimer);
+    shopSyncTimer = setTimeout(syncShop, 500);
+  }
+
+  function syncShop() {
+    if (!storageReady) return;
+    let month;
+    try {
+      const ym = String(state.dateKey || todayKey()).slice(0, 7);
+      month = monthPayload(ym);
+    } catch (_) {
+      return;
+    }
+    fetch("api/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ month }),
+    }).catch(() => {});
+  }
+
   function bindUi() {
     fillDeptSelect();
     updateClocks();
+    renderHomeQr();
     updateContinueVisibility();
     registerPwa();
     setInterval(updateClocks, 1000);
