@@ -33,6 +33,14 @@
           <h1 class="brand-title">ΠΑΡΟΥΣΙΟΛΟΓΙΟ</h1>
         </header>
 
+        <div class="home-qr" id="home-qr">
+          <img id="home-qr-img" alt="QR για κινητά" />
+          <div>
+            <strong>Σκανάρετε για τις ώρες στο κινητό</strong>
+            <div class="home-qr-url" id="home-qr-url"></div>
+          </div>
+        </div>
+
         <div class="home-clock">
           <div class="home-date" id="home-date">—</div>
           <div class="home-time" id="home-time">—</div>
@@ -334,6 +342,7 @@
     <div class="toast" id="toast" role="status"></div>
     <div class="print-only" id="print-root"></div>
 
+    <script src="qrcode.js"></script>
     <script src="employees.js"></script>
     <script src="app.js"></script>
   </body>
