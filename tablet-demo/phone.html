@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="el">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f4f7f0" />
+    <title>Οι ώρες μου — STORE 311</title>
+    <style>
+      :root {
+        --bg: #f4f7f0;
+        --ink: #1a2214;
+        --muted: #5a6750;
+        --line: rgba(26, 34, 20, 0.14);
+        --accent: #c48a1a;
+        --paper: rgba(255, 255, 255, 0.9);
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        font-family: "Segoe UI", sans-serif;
+        color: var(--ink);
+        background:
+          radial-gradient(120% 80% at 50% -10%, rgba(196, 138, 26, 0.16), transparent 55%),
+          linear-gradient(180deg, #fafcf7, var(--bg));
+      }
+      main { max-width: 720px; margin: 0 auto; padding: 20px 16px 40px; }
+      .brand { letter-spacing: 0.14em; font-size: 0.78rem; font-weight: 800; color: var(--accent); }
+      h1 { margin: 4px 0 8px; font-size: 1.8rem; }
+      p { color: var(--muted); }
+      input, button { font: inherit; }
+      input {
+        width: 100%;
+        margin: 12px 0;
+        padding: 14px 16px;
+        border-radius: 16px;
+        border: 1px solid var(--line);
+        background: #fff;
+      }
+      .names, .days { display: grid; gap: 10px; }
+      .card, .day {
+        width: 100%;
+        text-align: left;
+        border: 1px solid var(--line);
+        background: var(--paper);
+        border-radius: 16px;
+        padding: 14px 16px;
+      }
+      .card { cursor: pointer; }
+      .card strong, .day strong { display: block; }
+      .meta { color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
+      .back {
+        border: 0;
+        background: none;
+        color: var(--ink);
+        font-weight: 800;
+        padding: 0 0 12px;
+        cursor: pointer;
+      }
+      .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+      .stat { background: #fff; border-radius: 16px; padding: 12px; border: 1px solid var(--line); }
+      .stat span { display: block; color: var(--muted); font-size: 0.85rem; }
+      .stat strong { font-size: 1.4rem; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="brand">STORE 311</div>
+      <h1 id="title">Οι ώρες μου</h1>
+      <p id="lead">Πατήστε το όνομά σας. Οι ώρες είναι οι ίδιες με το παρουσιολόγιο του tablet.</p>
+      <div id="list-view">
+        <input id="search" placeholder="Αναζήτηση ονόματος" />
+        <div class="names" id="names"></div>
+      </div>
+      <div id="detail-view" hidden>
+        <button class="back" id="back" type="button">← Όλα τα ονόματα</button>
+        <div class="stats">
+          <div class="stat"><span>Ώρες</span><strong id="hours">—</strong></div>
+          <div class="stat"><span>Ημέρες</span><strong id="days-count">—</strong></div>
+        </div>
+        <div class="days" id="days"></div>
+      </div>
+    </main>
+    <script>
+      const namesEl = document.getElementById("names");
+      const searchEl = document.getElementById("search");
+      const listView = document.getElementById("list-view");
+      const detailView = document.getElementById("detail-view");
+      let month = { employees: [] };
+      let selectedId = localStorage.getItem("store311-phone-id") || "";
+
+      function labelOf(day) {
+        if (day.dayRate || day.label === "1 ημέρα") return "1 ημέρα";
+        return day.label || "—";
+      }
+
+      function renderNames() {
+        const query = searchEl.value.trim().toLocaleLowerCase("el");
+        const people = (month.employees || [])
+          .filter((person) => {
+            const text = (person.name + " " + (person.short || "")).toLocaleLowerCase("el");
+            return text.includes(query);
+          })
+          .sort((a, b) => String(a.name).localeCompare(String(b.name), "el"));
+        namesEl.innerHTML = people.length
+          ? people
+              .map((person) => {
+                const hours = Number(person.hours) || 0;
+                const days = person.daysCount || (person.days || []).length || 0;
+                const summary = hours ? hours + " ώρες · " + days + " ημέρες" : days + " ημέρες";
+                return (
+                  '<button class="card" type="button" data-id="' +
+                  person.id +
+                  '"><strong>' +
+                  person.name +
+                  '</strong><div class="meta">' +
+                  summary +
+                  "</div></button>"
+                );
+              })
+              .join("")
+          : '<div class="day">Δεν βρέθηκε όνομα.</div>';
+      }
+
+      function showPerson(id) {
+        const person = (month.employees || []).find((item) => item.id === id);
+        if (!person) return;
+        selectedId = id;
+        localStorage.setItem("store311-phone-id", id);
+        document.getElementById("title").textContent = person.name;
+        document.getElementById("lead").textContent = (month.yearMonth || "") + " · STORE 311";
+        const hours = Number(person.hours) || 0;
+        document.getElementById("hours").textContent = hours ? String(hours) : "—";
+        document.getElementById("days-count").textContent = String(
+          person.daysCount || (person.days || []).length || 0
+        );
+        document.getElementById("days").innerHTML = (person.days || [])
+          .map(
+            (day) =>
+              '<div class="day"><strong>' +
+              (day.dateKey || "") +
+              '</strong><div class="meta">' +
+              labelOf(day) +
+              "</div></div>"
+          )
+          .join("") || '<div class="day">Δεν υπάρχουν ημέρες για αυτόν τον μήνα.</div>';
+        listView.hidden = true;
+        detailView.hidden = false;
+      }
+
+      function showList() {
+        document.getElementById("title").textContent = "Οι ώρες μου";
+        document.getElementById("lead").textContent =
+          "Πατήστε το όνομά σας. Οι ώρες είναι οι ίδιες με το παρουσιολόγιο του tablet.";
+        listView.hidden = false;
+        detailView.hidden = true;
+        renderNames();
+      }
+
+      async function refresh() {
+        const response = await fetch("api/month", { cache: "no-store" });
+        month = await response.json();
+        if (selectedId && detailView.hidden === false) showPerson(selectedId);
+        else renderNames();
+      }
+
+      namesEl.addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-id]");
+        if (button) showPerson(button.dataset.id);
+      });
+      searchEl.addEventListener("input", renderNames);
+      document.getElementById("back").addEventListener("click", () => {
+        selectedId = "";
+        localStorage.removeItem("store311-phone-id");
+        showList();
+      });
+      refresh().catch(() => {
+        namesEl.innerHTML = '<div class="day">Δεν βρέθηκαν ώρες. Ανοίξτε το παρουσιολόγιο στον υπολογιστή.</div>';
+      });
+      setInterval(() => refresh().catch(() => {}), 4000);
+    </script>
+  </body>
+</html>
