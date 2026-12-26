@@ -2123,6 +2123,25 @@
       .sort((a, b) => a.short.localeCompare(b.short, "el"));
   }
 
+  function phoneMonthPayload(ym) {
+    const month = monthPayload(ym);
+    const seen = new Set((month.employees || []).map((employee) => employee.id));
+    allEmployees().forEach((employee) => {
+      if (!employee || employee.active === false || seen.has(employee.id)) return;
+      month.employees.push({
+        id: employee.id,
+        short: employee.short,
+        name: employee.name,
+        daysCount: 0,
+        hours: 0,
+        dayRates: 0,
+        dayBreakdown: "",
+        days: [],
+      });
+    });
+    return month;
+  }
+
   function monthPayload(ym) {
     const rows = collectMonthRows(ym);
     return {
@@ -2661,16 +2680,27 @@
     shopSyncTimer = setTimeout(syncShop, 500);
   }
 
-  function syncShop() {
+  async function syncShop() {
     if (!storageReady) return;
     let month;
     try {
       const ym = String(state.dateKey || todayKey()).slice(0, 7);
-      month = monthPayload(ym);
+      month = phoneMonthPayload(ym);
     } catch (_) {
       return;
     }
-    fetch("api/sync", {
+    let url = "api/sync";
+    if (location.hostname.endsWith("github.io")) {
+      try {
+        const response = await fetch("sync.json?ts=" + Date.now(), { cache: "no-store" });
+        const cfg = response.ok ? await response.json() : null;
+        if (!cfg || !cfg.syncUrl) return;
+        url = cfg.syncUrl;
+      } catch (_) {
+        return;
+      }
+    }
+    fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ month }),
@@ -2684,6 +2714,7 @@
     updateContinueVisibility();
     registerPwa();
     setInterval(updateClocks, 1000);
+    setInterval(syncShop, 5000);
 
     els.btnToday.addEventListener("click", startToday);
     els.btnContinue.addEventListener("click", continueDay);
