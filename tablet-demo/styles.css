@@ -159,15 +159,9 @@ button {
 }
 
 .home-qr {
-  display: grid;
-  grid-template-columns: 168px 1fr;
-  gap: 12px;
-  align-items: center;
+  display: flex;
+  justify-content: center;
   margin-top: 18px;
-  padding: 12px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.88);
-  border: 1px solid var(--line);
 }
 
 .home-qr img {
@@ -175,19 +169,6 @@ button {
   height: 168px;
   background: #fff;
   border-radius: 12px;
-}
-
-.home-qr strong {
-  display: block;
-  font-size: 1.05rem;
-  line-height: 1.25;
-}
-
-.home-qr-url {
-  margin-top: 8px;
-  font-weight: 800;
-  word-break: break-all;
-  font-size: 0.82rem;
 }
 
 .home-clock {
