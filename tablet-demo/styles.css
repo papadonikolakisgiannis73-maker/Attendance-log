@@ -193,12 +193,6 @@ button {
   color: var(--accent);
 }
 
-.home-hint {
-  margin-top: 10px;
-  color: var(--muted);
-  font-size: 0.95rem;
-}
-
 .cta-stack {
   display: grid;
   gap: 12px;
