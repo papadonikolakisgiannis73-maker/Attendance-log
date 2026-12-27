@@ -127,10 +127,10 @@ button {
   margin: 0 auto;
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: clamp(1.55rem, 6.2vw, 2.35rem);
-  letter-spacing: -0.02em;
-  line-height: 1.05;
-  max-width: 100%;
+  font-size: clamp(1.15rem, 4.4vw, 1.7rem);
+  letter-spacing: 0.01em;
+  line-height: 1.15;
+  max-width: 16ch;
   word-break: keep-all;
   color: var(--ink);
 }
