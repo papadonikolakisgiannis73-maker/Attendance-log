@@ -67,7 +67,7 @@
     <main>
       <div class="brand">STORE 311</div>
       <h1 id="title">Οι ώρες μου</h1>
-      <p id="lead">Πατήστε το όνομά σας. Οι ώρες είναι οι ίδιες με το παρουσιολόγιο του tablet.</p>
+      <p id="lead">Πατήστε το όνομά σας. Οι ώρες είναι οι ίδιες με το εσωτερικό σύστημα διαχείρισης του tablet.</p>
       <div id="list-view">
         <input id="search" placeholder="Αναζήτηση ονόματος" />
         <div class="names" id="names"></div>
@@ -151,7 +151,7 @@
       function showList() {
         document.getElementById("title").textContent = "Οι ώρες μου";
         document.getElementById("lead").textContent =
-          "Πατήστε το όνομά σας. Οι ώρες είναι οι ίδιες με το παρουσιολόγιο του tablet.";
+          "Πατήστε το όνομά σας. Οι ώρες είναι οι ίδιες με το εσωτερικό σύστημα διαχείρισης του tablet.";
         listView.hidden = false;
         detailView.hidden = true;
         renderNames();
@@ -175,7 +175,7 @@
         showList();
       });
       refresh().catch(() => {
-        namesEl.innerHTML = '<div class="day">Δεν βρέθηκαν ώρες. Ανοίξτε το παρουσιολόγιο στον υπολογιστή.</div>';
+        namesEl.innerHTML = '<div class="day">Δεν βρέθηκαν ώρες. Ανοίξτε το εσωτερικό σύστημα διαχείρισης στον υπολογιστή.</div>';
       });
       setInterval(() => refresh().catch(() => {}), 4000);
     </script>
