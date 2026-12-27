@@ -2214,7 +2214,7 @@
     }
     const rows = collectMonthRows(ym);
     els.printRoot.innerHTML = `
-      <h1>ΠΑΡΟΥΣΙΟΛΟΓΙΟ — STORE 311</h1>
+      <h1>ΕΣΩΤΕΡΙΚΟ ΣΥΣΤΗΜΑ ΔΙΑΧΕΙΡΙΣΗΣ — STORE 311</h1>
       <p>Σύνοψη μήνα ${escapeHtml(ym)}</p>
       <table>
         <thead>
@@ -2294,7 +2294,7 @@
     }
     const rows = collectMonthRows(ym);
     const lines = [
-      `ΠΑΡΟΥΣΙΟΛΟΓΙΟ STORE 311 — μήνας ${ym}`,
+      `ΕΣΩΤΕΡΙΚΟ ΣΥΣΤΗΜΑ ΔΙΑΧΕΙΡΙΣΗΣ STORE 311 — μήνας ${ym}`,
       "",
       ...rows.map((r) => {
         const total =
@@ -2309,7 +2309,7 @@
       "",
       "Σημείωση: mailto μόνο — όχι αυτόματη αποστολή χωρίς server.",
     ];
-    const subject = encodeURIComponent(`Παρουσιολόγιο μήνας ${ym} — STORE 311`);
+    const subject = encodeURIComponent(`Εσωτερικό σύστημα διαχείρισης μήνας ${ym} — STORE 311`);
     let body = encodeURIComponent(lines.join("\n"));
     if (body.length > 1800) {
       body = encodeURIComponent(
@@ -2379,7 +2379,7 @@
   function buildPrint() {
     const rows = collectDayRows();
     els.printRoot.innerHTML = `
-      <h1>ΠΑΡΟΥΣΙΟΛΟΓΙΟ — STORE 311</h1>
+      <h1>ΕΣΩΤΕΡΙΚΟ ΣΥΣΤΗΜΑ ΔΙΑΧΕΙΡΙΣΗΣ — STORE 311</h1>
       <p>${formatLongDate(state.dateKey)}</p>
       <p>${state.lateEntry ? "Εκπρόθεσμη καταχώρηση · " : ""}Αποθήκευση: localStorage + IndexedDB σε αυτό το tablet</p>
       <table>
@@ -2439,7 +2439,7 @@
   function emailDay() {
     const payload = dayPayload();
     const lines = [
-      `ΠΑΡΟΥΣΙΟΛΟΓΙΟ STORE 311 — ${state.dateKey}`,
+      `ΕΣΩΤΕΡΙΚΟ ΣΥΣΤΗΜΑ ΔΙΑΧΕΙΡΙΣΗΣ STORE 311 — ${state.dateKey}`,
       state.lateEntry ? "Εκπρόθεσμη καταχώρηση" : "",
       "",
       ...payload.entries.map((r) => {
@@ -2456,7 +2456,7 @@
     ].filter((x, i, arr) => !(x === "" && arr[i - 1] === ""));
 
     const subject = encodeURIComponent(
-      `Παρουσιολόγιο ${state.dateKey} — STORE 311`
+      `Εσωτερικό σύστημα διαχείρισης ${state.dateKey} — STORE 311`
     );
     let body = encodeURIComponent(lines.join("\n"));
     // keep under common mailto length limits
