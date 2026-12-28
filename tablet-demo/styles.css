@@ -722,6 +722,10 @@ button {
   opacity: 0.9;
 }
 
+.time-chip-locked {
+  background: rgba(244, 247, 240, 0.95);
+}
+
 .time-actions {
   display: grid;
 }
