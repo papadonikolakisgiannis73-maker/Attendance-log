@@ -1495,8 +1495,8 @@
     const left = Math.max(0, FREE_MANUAL_EDITS - used);
     els.pinHint.textContent =
       left > 0
-        ? `${left} δωρεάν χειροκίνητες διορθώσεις ακόμα για αυτό το άτομο· μετά PIN admin.`
-        : "Χρειάζεται PIN admin για νέα χειροκίνητη διόρθωση ώρας.";
+        ? `Η άφιξη μένει κλειδωμένη. Για αποχώρηση απομένουν ${left} δωρεάν διορθώσεις· μετά PIN υπεύθυνου.`
+        : "Η άφιξη μένει κλειδωμένη. Για νέα διόρθωση αποχώρησης χρειάζεται PIN υπεύθυνου.";
 
     setView("person");
   }
@@ -1619,6 +1619,10 @@
         if (selected) selected.scrollIntoView({ block: "center" });
       });
     };
+    if (field === "arrival") {
+      askPin("Η ώρα άφιξης ανοίγει μόνο με PIN υπεύθυνου.", open);
+      return;
+    }
     withManualTimeGuard(open);
   }
 
