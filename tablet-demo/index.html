@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Syne:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=26" />
+    <link rel="stylesheet" href="styles.css?v=27" />
   </head>
   <body>
     <div class="app">
@@ -118,10 +118,10 @@
             ΑΦΙΞΗ
             <small>τώρα από το ρολόι</small>
           </button>
-          <button type="button" class="time-chip" id="btn-edit-arrive" aria-label="Επεξεργασία άφιξης">
+          <button type="button" class="time-chip time-chip-locked" id="btn-edit-arrive" aria-label="Ώρα άφιξης κλειδωμένη">
             <span class="time-chip-label">Ώρα άφιξης</span>
             <span class="time-chip-value" id="person-arrive">—</span>
-            <span class="time-chip-hint">πάτησε για διόρθωση</span>
+            <span class="time-chip-hint">κλειδωμένη · PIN υπεύθυνου</span>
           </button>
         </div>
 
@@ -142,7 +142,7 @@
         </button>
 
         <p class="pin-hint" id="pin-hint">
-          2 δωρεάν χειροκίνητες διορθώσεις ώρας ανά άτομο· μετά χρειάζεται PIN admin.
+          Η άφιξη χτυπιέται από το ρολόι και μένει κλειδωμένη. Διόρθωση άφιξης μόνο με PIN υπεύθυνου.
         </p>
 
         <div class="hours-panel">
@@ -337,8 +337,8 @@
     <div class="toast" id="toast" role="status"></div>
     <div class="print-only" id="print-root"></div>
 
-    <script src="qrcode.js?v=26"></script>
-    <script src="employees.js?v=26"></script>
-    <script src="app.js?v=26"></script>
+    <script src="qrcode.js?v=27"></script>
+    <script src="employees.js?v=27"></script>
+    <script src="app.js?v=27"></script>
   </body>
 </html>
