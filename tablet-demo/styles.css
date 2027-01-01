@@ -24,6 +24,10 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -791,6 +795,15 @@ button {
   color: var(--warn);
   font-weight: 800;
   text-align: center;
+}
+
+.overnight-banner {
+  background: rgba(42, 112, 96, 0.14);
+  border-color: rgba(42, 112, 96, 0.4);
+}
+
+.slot.overnight-slot {
+  border-color: rgba(42, 112, 96, 0.55);
 }
 
 .mailto-note,
