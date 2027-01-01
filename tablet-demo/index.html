@@ -22,7 +22,7 @@
       href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Syne:wght@700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=27" />
+    <link rel="stylesheet" href="styles.css?v=28" />
   </head>
   <body>
     <div class="app">
@@ -74,9 +74,13 @@
           <span id="day-clock">—</span>
         </div>
         <p class="late-banner" id="late-banner" hidden>Εκπρόθεσμη καταχώρηση</p>
+        <p class="late-banner overnight-banner" id="overnight-banner" hidden>
+          Ανοιχτές βάρδιες προηγούμενης ημέρας — πάτα για ΑΠΟΧΩΡΗΣΗ
+        </p>
         <p class="mailto-note">
           ✉ ανοίγει το email του tablet (mailto) — όχι αυτόματη αποστολή χωρίς server.
         </p>
+        <div class="board" id="overnight-board" hidden></div>
         <div class="board" id="board"></div>
         <div class="fab-bar">
           <button type="button" class="btn btn-ghost" id="btn-clear-day">Καθαρισμός</button>
@@ -91,6 +95,9 @@
           <h1>Ώρες</h1>
           <span style="width: 52px"></span>
         </div>
+        <p class="late-banner overnight-banner" id="person-overnight-banner" hidden>
+          Ανοιχτή βάρδια προηγούμενης ημέρας — πάτα ΑΠΟΧΩΡΗΣΗ
+        </p>
 
         <div class="person-hero">
           <div class="post-label" id="person-post">—</div>

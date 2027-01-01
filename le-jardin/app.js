@@ -56,6 +56,9 @@
     slots: {},
     days: {},
     lateEntry: false,
+    // In-memory only: clocking out a previous business day's open arrival
+    // after the 05:00 roll. Never persisted as lateEntry.
+    overnightClose: false,
     customEmployees: [],
     // Seed renames keyed by stable employee id (never wipe on boot).
     overrides: {},
@@ -90,6 +93,9 @@
     dayDate: document.getElementById("day-date"),
     dayClock: document.getElementById("day-clock"),
     lateBanner: document.getElementById("late-banner"),
+    overnightBanner: document.getElementById("overnight-banner"),
+    overnightBoard: document.getElementById("overnight-board"),
+    personOvernightBanner: document.getElementById("person-overnight-banner"),
     board: document.getElementById("board"),
     btnBackHome: document.getElementById("btn-back-home"),
     btnBackHome2: document.getElementById("btn-back-home-2"),
@@ -178,16 +184,27 @@
     return out;
   }
 
+  function dateKeyFromDate(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
   // Before 05:00 still counts as the previous calendar date.
+  // Year wrap is handled by Date (1 Jan 04:00 → 31 Dec previous year).
   function todayKey(d = new Date()) {
     const shifted = new Date(d.getTime());
     if (shifted.getHours() < DAY_ROLLOVER_HOUR) {
       shifted.setDate(shifted.getDate() - 1);
     }
-    const y = shifted.getFullYear();
-    const m = String(shifted.getMonth() + 1).padStart(2, "0");
-    const day = String(shifted.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
+    return dateKeyFromDate(shifted);
+  }
+
+  function previousBusinessKey(fromKey) {
+    const d = parseKey(fromKey || todayKey());
+    d.setDate(d.getDate() - 1);
+    return dateKeyFromDate(d);
   }
 
   function isDatePickerOpen() {
@@ -201,6 +218,8 @@
     if (isDatePickerOpen()) return false;
     // Admin late-entry for another date stays until they leave / start today.
     if (state.lateEntry) return false;
+    // Overnight ΑΠΟΧΩΡΗΣΗ writes to the previous business day — do not roll away.
+    if (state.overnightClose) return false;
 
     persistCurrentDayIntoHistory();
     if (!state.days[today]) state.days[today] = emptyDay();
@@ -217,6 +236,7 @@
     if (state.view === "day" || state.view === "person") {
       els.dayDate.textContent = formatLongDate(state.dateKey);
       els.lateBanner.hidden = !state.lateEntry;
+      renderOvernightBoard();
       renderBoard();
       setView("day");
     }
@@ -233,6 +253,112 @@
   function formatLongDate(key) {
     const d = parseKey(key);
     return `${DAYS_EL[d.getDay()]}, ${d.getDate()} ${MONTHS_EL[d.getMonth()]} ${d.getFullYear()}`;
+  }
+
+  function slotHasOpenArrival(slot) {
+    if (!slot || !slot.empId || slot.dayRate) return false;
+    return ensureIntervals(slot).some((iv) => iv && iv.arrival && !iv.departure);
+  }
+
+  function openIntervalIndex(slot) {
+    const ivs = ensureIntervals(slot);
+    for (let i = ivs.length - 1; i >= 0; i--) {
+      if (ivs[i] && ivs[i].arrival && !ivs[i].departure) return i;
+    }
+    return -1;
+  }
+
+  function previousDayRecord() {
+    const key = previousBusinessKey(todayKey());
+    const day = state.days[key];
+    if (day) migrateDaySlots(day);
+    return { key, slots: (day && day.slots) || {} };
+  }
+
+  function listOvernightOpenEntries() {
+    if (state.lateEntry || state.overnightClose) return [];
+    if (state.dateKey !== todayKey()) return [];
+    const { key, slots } = previousDayRecord();
+    return Object.entries(slots)
+      .filter(([, slot]) => slotHasOpenArrival(slot))
+      .map(([slotKey, slot]) => ({ dateKey: key, slotKey, slot }));
+  }
+
+  function employeeHasOpenOvernight(empId) {
+    if (!empId) return false;
+    return listOvernightOpenEntries().some(
+      (row) => row.slot && row.slot.empId === empId
+    );
+  }
+
+  function exitOvernightCloseToToday() {
+    if (!state.overnightClose) return false;
+    persistCurrentDayIntoHistory();
+    state.overnightClose = false;
+    const today = todayKey();
+    if (!state.days[today]) state.days[today] = emptyDay();
+    loadDayIntoState(today);
+    state.lateEntry = false;
+    state.activeSlot = null;
+    save();
+    return true;
+  }
+
+  function openOvernightPerson(slotKey) {
+    const { key, slots } = previousDayRecord();
+    const slot = slots[slotKey];
+    if (!slot || !slot.empId) {
+      showToast("Δεν βρέθηκε ανοιχτή βάρδια");
+      return;
+    }
+    persistCurrentDayIntoHistory();
+    if (!state.days[key]) state.days[key] = emptyDay();
+    loadDayIntoState(key);
+    state.overnightClose = true;
+    state.lateEntry = false;
+    save();
+    const idx = openIntervalIndex(state.slots[slotKey]);
+    if (idx >= 0) state.intervalFocus = idx;
+    openPerson(slotKey);
+  }
+
+  function renderOvernightBoard() {
+    if (!els.overnightBoard) return;
+    els.overnightBoard.innerHTML = "";
+    const rows = listOvernightOpenEntries();
+    const show = rows.length > 0;
+    els.overnightBoard.hidden = !show;
+    if (els.overnightBanner) {
+      els.overnightBanner.hidden = !show;
+      if (show) {
+        els.overnightBanner.textContent =
+          "Ανοιχτές βάρδιες προηγούμενης ημέρας — πάτα για ΑΠΟΧΩΡΗΣΗ. Η αποχώρηση μένει στην ημέρα που ξεκίνησε η βάρδια.";
+      }
+    }
+    if (!show) return;
+    const section = document.createElement("section");
+    section.className = "post overnight-open";
+    const prevLabel = formatDayMonth(rows[0].dateKey);
+    section.innerHTML = `<h2 class="post-title">Ανοιχτές βάρδιες ${escapeHtml(prevLabel)} — ΑΠΟΧΩΡΗΣΗ</h2>`;
+    const slotsEl = document.createElement("div");
+    slotsEl.className = "slots";
+    rows.forEach(({ slotKey, slot }) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "slot filled overnight-slot";
+      const times = formatIntervalsCompact(slot);
+      btn.innerHTML = `
+        <span class="slot-main">
+          <span class="slot-name">${escapeHtml(slot.short)}</span>
+          <span class="slot-times">${escapeHtml(times)}</span>
+        </span>
+        <span class="slot-hours">ΑΠΟΧΩΡΗΣΗ</span>
+      `;
+      btn.addEventListener("click", () => openOvernightPerson(slotKey));
+      slotsEl.appendChild(btn);
+    });
+    section.appendChild(slotsEl);
+    els.overnightBoard.appendChild(section);
   }
 
   function formatClock(d = new Date()) {
@@ -1371,6 +1497,10 @@
       showToast(`Όνομα: ${emp.short}`);
       return;
     }
+    if (employeeHasOpenOvernight(emp.id)) {
+      showToast(`${emp.short} έχει ανοιχτή βάρδια από χθες — πρώτα ΑΠΟΧΩΡΗΣΗ`);
+      return;
+    }
     state.slots[key] = {
       empId: emp.id,
       short: emp.short,
@@ -1423,7 +1553,10 @@
     ensureIntervals(slot);
     syncLegacyTimes(slot);
     // Opening another person (or invalid focus) → current/last βάρδια.
-    if (
+    if (state.overnightClose) {
+      const openIdx = openIntervalIndex(slot);
+      if (openIdx >= 0) state.intervalFocus = openIdx;
+    } else if (
       switching ||
       state.intervalFocus == null ||
       state.intervalFocus < 0 ||
@@ -1447,8 +1580,18 @@
     els.dayratePanel.hidden = !eligible;
     els.dayrateStatus.textContent = "ΑΝ ΕΙΣΑΙ ΗΜΕΡΟΜΙΣΘΙΟ";
     const last = slot.intervals[slot.intervals.length - 1];
-    const canNewShift = !slot.dayRate && intervalComplete(last);
+    const canNewShift =
+      !state.overnightClose && !slot.dayRate && intervalComplete(last);
     if (els.btnNewShift) els.btnNewShift.hidden = !canNewShift;
+    if (els.personOvernightBanner) {
+      els.personOvernightBanner.hidden = !state.overnightClose;
+      if (state.overnightClose) {
+        els.personOvernightBanner.textContent = `Ανοιχτή βάρδια ${formatDayMonth(state.dateKey)} — η αποχώρηση γράφεται σε αυτή την ημέρα, όχι στη σημερινή.`;
+      }
+    }
+    if (state.overnightClose) els.dayratePanel.hidden = true;
+    if (els.btnChangeName) els.btnChangeName.hidden = !!state.overnightClose;
+    if (els.btnRemove) els.btnRemove.hidden = !!state.overnightClose;
     if (slot.dayRate) {
       els.hoursLabel.textContent = "Παρουσία";
       els.personHours.textContent = "1 ημέρα";
@@ -1459,7 +1602,7 @@
       els.hoursLabel.textContent = "Σύνολο ωρών (και overnight)";
       els.personHours.textContent = formatHours(calcSlotHours(slot));
       els.btnDayrate.textContent = "Ημερομίσθιο (1)";
-      els.clockBlock.style.opacity = "1";
+      els.clockBlock.style.opacity = state.overnightClose ? "0.45" : "1";
       els.clockBlockLeave.style.opacity = "1";
     }
 
@@ -1481,6 +1624,10 @@
   }
 
   function toggleDayRate() {
+    if (state.overnightClose) {
+      showToast("Η ανοιχτή βάρδια κλείνει με ΑΠΟΧΩΡΗΣΗ — όχι ημερομίσθιο σήμερα");
+      return;
+    }
     const slot = state.slots[state.activeSlot];
     if (!slot) return;
     slot.dayRate = !slot.dayRate;
@@ -1499,6 +1646,12 @@
   }
 
   function stampArrive() {
+    if (state.overnightClose) {
+      showToast(
+        "Η ανοιχτή βάρδια είναι της προηγούμενης ημέρας — πάτα ΑΠΟΧΩΡΗΣΗ. Νέα άφιξη από τη σημερινή ημέρα."
+      );
+      return;
+    }
     if (ensureBusinessDay()) return;
     const slot = state.slots[state.activeSlot];
     if (!slot) return;
@@ -1526,7 +1679,7 @@
   }
 
   function stampLeave() {
-    if (ensureBusinessDay()) return;
+    if (!state.overnightClose && ensureBusinessDay()) return;
     const slot = state.slots[state.activeSlot];
     if (!slot) return;
     if (slot.dayRate) {
@@ -1534,7 +1687,12 @@
       return;
     }
     const ivs = ensureIntervals(slot);
-    let last = ivs[ivs.length - 1];
+    let idx = ivs.length - 1;
+    if (!(ivs[idx] && ivs[idx].arrival && !ivs[idx].departure)) {
+      const openIdx = openIntervalIndex(slot);
+      if (openIdx >= 0) idx = openIdx;
+    }
+    const last = ivs[idx];
     if (intervalComplete(last)) {
       showToast("Ολοκληρωμένη βάρδια — πάτα Νέα βάρδια ή ΑΦΙΞΗ");
       return;
@@ -1544,15 +1702,23 @@
       return;
     }
     last.departure = nowStamp();
-    state.intervalFocus = ivs.length - 1;
+    state.intervalFocus = idx;
     syncLegacyTimes(slot);
     save();
     openPerson(state.activeSlot);
-    showToast(`Αποχώρηση ${last.departure}`);
+    showToast(
+      state.overnightClose
+        ? `Αποχώρηση ${last.departure} · βάρδια ${formatDayMonth(state.dateKey)}`
+        : `Αποχώρηση ${last.departure}`
+    );
     maybeNudgeBackupAfterFirstStamp();
   }
 
   function newShift() {
+    if (state.overnightClose) {
+      showToast("Νέα βάρδια μόνο στη σημερινή ημέρα, μετά την ΑΠΟΧΩΡΗΣΗ");
+      return;
+    }
     if (ensureBusinessDay()) return;
     const slot = state.slots[state.activeSlot];
     if (!slot) return;
@@ -1645,11 +1811,19 @@
   }
 
   function changeName() {
+    if (state.overnightClose) {
+      showToast("Η χθεσινή βάρδια κλείνει με ΑΠΟΧΩΡΗΣΗ");
+      return;
+    }
     if (!state.activeSlot) return;
     openPicker(state.activeSlot, "change");
   }
 
   function removePerson() {
+    if (state.overnightClose) {
+      showToast("Μην αφαιρείς ανοιχτή χθεσινή βάρδια — πρώτα ΑΠΟΧΩΡΗΣΗ");
+      return;
+    }
     if (!state.activeSlot) return;
     if (!confirm("Αφαίρεση αυτού του ατόμου από τη λίστα ημέρας;")) return;
     delete state.slots[state.activeSlot];
@@ -1661,9 +1835,11 @@
   }
 
   function showDayScreen() {
+    exitOvernightCloseToToday();
     const rolled = rollToBusinessToday();
     els.dayDate.textContent = formatLongDate(state.dateKey);
     els.lateBanner.hidden = !state.lateEntry;
+    renderOvernightBoard();
     renderBoard();
     setView("day");
     updateContinueVisibility();
@@ -1671,6 +1847,7 @@
   }
 
   function startToday() {
+    state.overnightClose = false;
     persistCurrentDayIntoHistory();
     const key = todayKey();
     if (!state.days[key]) state.days[key] = emptyDay();
@@ -1704,6 +1881,7 @@
       return;
     }
     persistCurrentDayIntoHistory();
+    state.overnightClose = false;
     if (!state.days[key]) state.days[key] = emptyDay();
     loadDayIntoState(key);
     if (key !== todayKey()) {
@@ -2403,6 +2581,7 @@
 
   function goHome() {
     persistNotesIfNeeded();
+    exitOvernightCloseToToday();
     updateContinueVisibility();
     setView("home");
   }
@@ -2687,8 +2866,12 @@
     flushPersist,
     STORE_NAME,
     todayKey,
+    previousBusinessKey,
     ensureBusinessDay,
     rollToBusinessToday,
+    listOvernightOpenEntries,
+    openOvernightPerson,
+    slotHasOpenArrival,
     attendanceRichness,
     pickRicherAttendance,
     refuseEmptyAttendanceOverwrite,

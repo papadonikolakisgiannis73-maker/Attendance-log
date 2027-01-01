@@ -272,8 +272,8 @@ const emptyShell = { currentDateKey: "2026-12-02", days: {} };
 // 8) Source guards present in both apps + SW bumped
 {
   const apps = [
-    ["tablet-demo/app.js", "tablet-demo/sw.js", "r4-v20", false],
-    ["le-jardin/app.js", "le-jardin/sw.js", "r1-v14", true],
+    ["tablet-demo/app.js", "tablet-demo/sw.js", "r4-v28", false],
+    ["le-jardin/app.js", "le-jardin/sw.js", "r1-v15", true],
   ];
   for (const [appRel, swRel, cacheVer, isLeJardin] of apps) {
     const app = fs.readFileSync(path.join(root, appRel), "utf8");
@@ -291,6 +291,9 @@ const emptyShell = { currentDateKey: "2026-12-02", days: {} };
       "intervals",
       "btn-new-shift",
       "DAY_ROLLOVER_HOUR",
+      "overnightClose",
+      "listOvernightOpenEntries",
+      "openOvernightPerson",
     ]) {
       assert(app.includes(needle), `${appRel} contains ${needle}`);
     }
