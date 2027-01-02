@@ -81,6 +81,7 @@
         <div class="days" id="days"></div>
       </div>
     </main>
+    <script src="employees.js"></script>
     <script>
       const namesEl = document.getElementById("names");
       const searchEl = document.getElementById("search");
@@ -157,9 +158,31 @@
         renderNames();
       }
 
+      function rosterMonth() {
+        const employees = (window.EMPLOYEES || [])
+          .filter((person) => person && person.active !== false)
+          .map((person) => ({
+            id: person.id,
+            name: person.name,
+            short: person.short || "",
+            hours: 0,
+            daysCount: 0,
+            days: [],
+          }));
+        return { employees };
+      }
+
       async function refresh() {
-        const response = await fetch("api/month", { cache: "no-store" });
-        month = await response.json();
+        try {
+          const response = await fetch("api/month", { cache: "no-store" });
+          if (!response.ok) throw new Error("month api");
+          month = await response.json();
+        } catch (_) {
+          if (!(month.employees && month.employees.length)) month = rosterMonth();
+        }
+        if (!(month.employees && month.employees.length)) {
+          throw new Error("no month data");
+        }
         if (selectedId && detailView.hidden === false) showPerson(selectedId);
         else renderNames();
       }

@@ -2847,14 +2847,36 @@
     }
   }
 
+  function isPrivateHost(hostname) {
+    const host = String(hostname || "").toLowerCase();
+    return (
+      host === "localhost" ||
+      host.endsWith(".local") ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    );
+  }
+
   function renderHomeQr() {
-    const shopPhone = "http://10.0.0.97:8787/phone.html";
-    const startUrl = location.hostname.endsWith("github.io") ? shopPhone : phonePageUrl();
-    paintHomeQr(startUrl);
+    // Always encode a page on this origin first. GitHub Pages tablets used to
+    // force a shop LAN URL that phones cannot open.
+    paintHomeQr(phonePageUrl());
     fetch("api/info", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
       .then((info) => {
-        if (info && info.phoneUrl) paintHomeQr(info.phoneUrl);
+        if (!info || !info.phoneUrl) return;
+        try {
+          const next = new URL(info.phoneUrl, location.href);
+          const privateHost = isPrivateHost(next.hostname);
+          if (location.protocol === "https:" && (next.protocol === "http:" || privateHost)) {
+            return;
+          }
+          paintHomeQr(next.href);
+        } catch (_) {
+          /* keep the same-origin phone page */
+        }
       })
       .catch(() => {});
   }
