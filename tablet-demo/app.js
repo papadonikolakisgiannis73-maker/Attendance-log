@@ -2658,6 +2658,7 @@
     persistNotesIfNeeded();
     exitOvernightCloseToToday();
     updateContinueVisibility();
+    renderHomeQr();
     setView("home");
   }
 
@@ -2826,59 +2827,80 @@
 
   let shopSyncTimer = 0;
 
-  function phonePageUrl() {
+  function phonePageBase() {
     const path = location.pathname.replace(/index\.html$/i, "");
     const base = location.origin + (path.endsWith("/") ? path : path + "/");
     return base + "phone.html";
+  }
+
+  function packPhonePunches(dayLimit) {
+    persistCurrentDayIntoHistory();
+    const rows = [];
+    Object.keys(state.days || {})
+      .sort()
+      .forEach((dateKey) => {
+        const day = state.days[dateKey];
+        Object.values((day && day.slots) || {}).forEach((slot) => {
+          if (!slot || !slot.empId) return;
+          if (slot.dayRate) {
+            rows.push([dateKey, slot.empId + "*" + dateKey + "*DAY"]);
+            return;
+          }
+          ensureIntervals(slot);
+          const ivs = (slot.intervals || [])
+            .filter(intervalHasAny)
+            .map((iv) => (iv.arrival || "") + "-" + (iv.departure || ""));
+          if (!ivs.length && (slot.arrival || slot.departure)) {
+            ivs.push((slot.arrival || "") + "-" + (slot.departure || ""));
+          }
+          if (!ivs.length) return;
+          rows.push([dateKey, slot.empId + "*" + dateKey + "*" + ivs.join("+")]);
+        });
+      });
+    const keepDates = new Set(
+      Array.from(new Set(rows.map((row) => row[0])))
+        .sort()
+        .slice(dayLimit ? -dayLimit : 0)
+    );
+    const kept = dayLimit ? rows.filter((row) => keepDates.has(row[0])) : rows;
+    if (!kept.length) return "";
+    const ym = String(state.dateKey || todayKey()).slice(0, 7);
+    return "v1|" + ym + "|" + kept.map((row) => row[1]).join("|");
+  }
+
+  function phonePageUrl(dayLimit) {
+    const packed = packPhonePunches(dayLimit);
+    return packed ? phonePageBase() + "?h=" + encodeURIComponent(packed) : phonePageBase();
   }
 
   function paintHomeQr(url) {
     const label = document.getElementById("home-qr-url");
     const img = document.getElementById("home-qr-img");
     if (label) label.textContent = url;
-    if (!img || typeof qrcode !== "function") return;
-    try {
-      const qr = qrcode(0, "M");
-      qr.addData(url);
-      qr.make();
-      img.src = qr.createDataURL(6, 2);
-    } catch (_) {
-      /* QR stays blank if the library fails */
+    if (!img || typeof qrcode !== "function") return false;
+    const levels = ["M", "L"];
+    for (let i = 0; i < levels.length; i += 1) {
+      try {
+        const qr = qrcode(0, levels[i]);
+        qr.addData(url);
+        qr.make();
+        img.src = qr.createDataURL(5, 2);
+        return true;
+      } catch (_) {
+        /* try a lighter error level, then a shorter punch snapshot */
+      }
     }
-  }
-
-  function isPrivateHost(hostname) {
-    const host = String(hostname || "").toLowerCase();
-    return (
-      host === "localhost" ||
-      host.endsWith(".local") ||
-      /^127\./.test(host) ||
-      /^10\./.test(host) ||
-      /^192\.168\./.test(host) ||
-      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
-    );
+    return false;
   }
 
   function renderHomeQr() {
-    // Always encode a page on this origin first. GitHub Pages tablets used to
-    // force a shop LAN URL that phones cannot open.
-    paintHomeQr(phonePageUrl());
-    fetch("api/info", { cache: "no-store" })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((info) => {
-        if (!info || !info.phoneUrl) return;
-        try {
-          const next = new URL(info.phoneUrl, location.href);
-          const privateHost = isPrivateHost(next.hostname);
-          if (location.protocol === "https:" && (next.protocol === "http:" || privateHost)) {
-            return;
-          }
-          paintHomeQr(next.href);
-        } catch (_) {
-          /* keep the same-origin phone page */
-        }
-      })
-      .catch(() => {});
+    // GitHub Pages has no month API. The QR carries this tablet's real punches
+    // so a phone can show what was stamped without reading tablet storage.
+    const limits = [0, 14, 7, 2, 1];
+    for (let i = 0; i < limits.length; i += 1) {
+      if (paintHomeQr(phonePageUrl(limits[i] || 0))) return;
+    }
+    paintHomeQr(phonePageBase());
   }
 
   function scheduleShopSync() {
@@ -2912,6 +2934,7 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ month }),
     }).catch(() => {});
+    if (state.view === "home") renderHomeQr();
   }
 
   function bindUi() {

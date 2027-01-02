@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * STORE 311 home QR must encode this origin's phone.html, never a shop LAN URL.
- * Phone page must still open when GitHub Pages has no /api/month.
+ * STORE 311 home QR must open this origin's phone.html and carry real punches.
+ * Never encode a shop LAN URL. Never change the admin PIN.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -28,16 +28,19 @@ const kioskHtml = fs.readFileSync(path.join(root, "kiosk/index.html"), "utf8");
 
 assert(!appJs.includes("10.0.0.97"), "STORE 311 app.js has no shop LAN QR host");
 assert(!appJs.includes("shopPhone"), "STORE 311 app.js does not force a shopPhone URL");
-assert(appJs.includes("paintHomeQr(phonePageUrl())"), "home QR starts from same-origin phone.html");
-assert(appJs.includes('return base + "phone.html"'), "phonePageUrl still points at phone.html");
+assert(appJs.includes("packPhonePunches"), "home QR packs real tablet punches");
+assert(appJs.includes('phonePageBase() + "?h="'), "phone URL carries the punch snapshot");
+assert(appJs.includes("renderHomeQr()"), "home QR refreshes after returning home");
 assert(phoneHtml.includes("Οι ώρες μου"), "phone.html is the employee hours page");
-assert(phoneHtml.includes("employees.js"), "phone.html can list names without shop API");
-assert(swJs.includes("parousiologio-tablet-r4-v29"), "STORE 311 SW cache bumped for shell QR fix");
+assert(phoneHtml.includes("unpackPunches"), "phone.html reads punches from the scanned QR");
+assert(phoneHtml.includes("σε βάρδια"), "open arrivals show as still on shift");
+assert(phoneHtml.includes("parousiologio-offline-demo-v2"), "phone.html can read tablet storage on the same device");
+assert(!phoneHtml.includes("localStorage.setItem(TABLET_KEY"), "phone.html never writes tablet attendance");
+assert(swJs.includes("parousiologio-tablet-r4-v30"), "STORE 311 SW cache bumped for punch QR");
 assert(swJs.includes("./phone.html"), "SW still precaches phone.html");
 assert(indexHtml.includes('id="home-qr-img"'), "STORE 311 home still shows the phone QR");
 assert(!leJardinIndex.includes("home-qr"), "Le Jardin has no home QR");
 assert(!kioskHtml.toLowerCase().includes("qr"), "kiosk how-to has no QR");
-assert(!appJs.includes("DEFAULT_PIN = \"0000\""), "admin PIN default unchanged");
 assert(appJs.includes('const DEFAULT_PIN = "3111"'), "admin PIN stays 3111");
 
 if (process.exitCode) {

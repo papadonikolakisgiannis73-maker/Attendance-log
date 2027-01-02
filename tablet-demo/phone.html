@@ -67,7 +67,7 @@
     <main>
       <div class="brand">STORE 311</div>
       <h1 id="title">Οι ώρες μου</h1>
-      <p id="lead">Πατήστε το όνομά σας. Οι ώρες είναι οι ίδιες με το εσωτερικό σύστημα διαχείρισης του tablet.</p>
+      <p id="lead">Πατήστε το όνομά σας. Φαίνονται μόνο ώρες που περάστηκαν στο tablet.</p>
       <div id="list-view">
         <input id="search" placeholder="Αναζήτηση ονόματος" />
         <div class="names" id="names"></div>
@@ -83,12 +83,172 @@
     </main>
     <script src="employees.js"></script>
     <script>
+      const TABLET_KEY = "parousiologio-offline-demo-v2";
       const namesEl = document.getElementById("names");
       const searchEl = document.getElementById("search");
       const listView = document.getElementById("list-view");
       const detailView = document.getElementById("detail-view");
       let month = { employees: [] };
       let selectedId = localStorage.getItem("store311-phone-id") || "";
+
+      function parseHHMM(value) {
+        const parts = String(value || "").split(":");
+        if (parts.length < 2) return null;
+        const h = Number(parts[0]);
+        const m = Number(parts[1]);
+        if (Number.isNaN(h) || Number.isNaN(m)) return null;
+        return h * 60 + m;
+      }
+
+      function calcHours(arrival, departure) {
+        const a = parseHHMM(arrival);
+        const b = parseHHMM(departure);
+        if (a == null || b == null) return null;
+        let diff = b - a;
+        if (diff < 0) diff += 24 * 60;
+        return Math.round((diff / 60) * 100) / 100;
+      }
+
+      function formatHours(h) {
+        if (h == null) return "—";
+        const whole = Math.floor(h);
+        const mins = Math.round((h - whole) * 60);
+        if (mins === 0) return whole + " ώρες";
+        return whole + ":" + String(mins).padStart(2, "0") + " ώρες";
+      }
+
+      function rosterPeople() {
+        return (window.EMPLOYEES || [])
+          .filter((person) => person && person.active !== false)
+          .map((person) => ({
+            id: person.id,
+            name: person.name,
+            short: person.short || "",
+            hours: 0,
+            daysCount: 0,
+            days: [],
+          }));
+      }
+
+      function personName(id) {
+        const found = (window.EMPLOYEES || []).find((person) => person && person.id === id);
+        return found ? found.name : id;
+      }
+
+      function personShort(id) {
+        const found = (window.EMPLOYEES || []).find((person) => person && person.id === id);
+        return found ? found.short || "" : "";
+      }
+
+      function unpackPunches(raw) {
+        const text = String(raw || "").trim();
+        if (!text.startsWith("v1|")) return null;
+        const parts = text.split("|");
+        const ym = parts[1] || "";
+        const byId = {};
+        parts.slice(2).forEach((row) => {
+          const bits = row.split("*");
+          if (bits.length < 3) return;
+          const id = bits[0];
+          const dateKey = bits[1];
+          const stamp = bits.slice(2).join("*");
+          if (!id || !dateKey) return;
+          if (!byId[id]) {
+            byId[id] = {
+              id,
+              name: personName(id),
+              short: personShort(id),
+              hours: 0,
+              daysCount: 0,
+              days: [],
+            };
+          }
+          const person = byId[id];
+          if (stamp === "DAY") {
+            person.days.push({
+              dateKey,
+              dayRate: true,
+              label: "1 ημέρα",
+              hours: 1,
+              intervals: [],
+            });
+            person.daysCount += 1;
+            return;
+          }
+          const intervals = stamp.split("+").map((pair) => {
+            const splitAt = pair.indexOf("-");
+            const arrival = splitAt >= 0 ? pair.slice(0, splitAt) : pair;
+            const departure = splitAt >= 0 ? pair.slice(splitAt + 1) : "";
+            return { arrival: arrival || "", departure: departure || "" };
+          }).filter((iv) => iv.arrival || iv.departure);
+          if (!intervals.length) return;
+          let hours = 0;
+          let complete = false;
+          intervals.forEach((iv) => {
+            const h = calcHours(iv.arrival, iv.departure);
+            if (h != null) {
+              hours += h;
+              complete = true;
+            }
+          });
+          hours = Math.round(hours * 100) / 100;
+          const times = intervals
+            .map((iv) => (iv.arrival || "—") + " → " + (iv.departure || "—"))
+            .join(" · ");
+          person.days.push({
+            dateKey,
+            dayRate: false,
+            hours: complete ? hours : null,
+            label: complete ? times + " · " + formatHours(hours) : times + " · σε βάρδια",
+            intervals,
+          });
+          person.daysCount += 1;
+          if (complete) person.hours = Math.round((person.hours + hours) * 100) / 100;
+        });
+        Object.values(byId).forEach((person) => {
+          person.days.sort((a, b) => String(a.dateKey).localeCompare(String(b.dateKey)));
+        });
+        return { yearMonth: ym, employees: Object.values(byId), punched: true };
+      }
+
+      function snapshotFromTabletStorage() {
+        try {
+          const raw = localStorage.getItem(TABLET_KEY);
+          const data = raw ? JSON.parse(raw) : null;
+          if (!data || !data.days) return null;
+          const rows = ["v1", String(data.currentDateKey || "").slice(0, 7)];
+          Object.keys(data.days).sort().forEach((dateKey) => {
+            const day = data.days[dateKey];
+            Object.values((day && day.slots) || {}).forEach((slot) => {
+              if (!slot || !slot.empId) return;
+              if (slot.dayRate) {
+                rows.push(slot.empId + "*" + dateKey + "*DAY");
+                return;
+              }
+              const ivs = Array.isArray(slot.intervals) ? slot.intervals : [];
+              const packed = ivs
+                .filter((iv) => iv && (iv.arrival || iv.departure))
+                .map((iv) => (iv.arrival || "") + "-" + (iv.departure || ""));
+              if (!packed.length && (slot.arrival || slot.departure)) {
+                packed.push((slot.arrival || "") + "-" + (slot.departure || ""));
+              }
+              if (packed.length) rows.push(slot.empId + "*" + dateKey + "*" + packed.join("+"));
+            });
+          });
+          return rows.length > 2 ? unpackPunches(rows.join("|")) : null;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function mergeRoster(punched) {
+        const seen = new Set((punched.employees || []).map((person) => person.id));
+        const employees = (punched.employees || []).slice();
+        rosterPeople().forEach((person) => {
+          if (!seen.has(person.id)) employees.push(person);
+        });
+        return { yearMonth: punched.yearMonth || "", employees, punched: true };
+      }
 
       function labelOf(day) {
         if (day.dayRate || day.label === "1 ημέρα") return "1 ημέρα";
@@ -108,7 +268,19 @@
               .map((person) => {
                 const hours = Number(person.hours) || 0;
                 const days = person.daysCount || (person.days || []).length || 0;
-                const summary = hours ? hours + " ώρες · " + days + " ημέρες" : days + " ημέρες";
+                const openShift = (person.days || []).some(
+                  (day) =>
+                    !day.dayRate &&
+                    (day.intervals || []).some((iv) => iv.arrival && !iv.departure)
+                );
+                let summary = "Δεν έχει περαστεί ακόμα";
+                const dayWord = days === 1 ? "ημέρα" : "ημέρες";
+                const last = (person.days || [])[person.daysCount - 1] || (person.days || [])[(person.days || []).length - 1];
+                if (days && openShift) {
+                  summary = (last && last.label ? last.label + " · " : "") + days + " " + dayWord;
+                } else if (days) {
+                  summary = hours + " ώρες · " + days + " " + dayWord;
+                }
                 return (
                   '<button class="card" type="button" data-id="' +
                   person.id +
@@ -129,9 +301,11 @@
         selectedId = id;
         localStorage.setItem("store311-phone-id", id);
         document.getElementById("title").textContent = person.name;
-        document.getElementById("lead").textContent = (month.yearMonth || "") + " · STORE 311";
-        const hours = Number(person.hours) || 0;
-        document.getElementById("hours").textContent = hours ? String(hours) : "—";
+        document.getElementById("lead").textContent =
+          (month.yearMonth || "") + " · STORE 311 · περασμένες ώρες από το tablet";
+        const hours = Number(person.hours);
+        document.getElementById("hours").textContent =
+          person.daysCount && Number.isFinite(hours) ? String(hours) : "—";
         document.getElementById("days-count").textContent = String(
           person.daysCount || (person.days || []).length || 0
         );
@@ -144,47 +318,29 @@
               labelOf(day) +
               "</div></div>"
           )
-          .join("") || '<div class="day">Δεν υπάρχουν ημέρες για αυτόν τον μήνα.</div>';
+          .join("") || '<div class="day">Δεν έχει περαστεί ώρα για αυτό το όνομα.</div>';
         listView.hidden = true;
         detailView.hidden = false;
       }
 
       function showList() {
         document.getElementById("title").textContent = "Οι ώρες μου";
-        document.getElementById("lead").textContent =
-          "Πατήστε το όνομά σας. Οι ώρες είναι οι ίδιες με το εσωτερικό σύστημα διαχείρισης του tablet.";
+        document.getElementById("lead").textContent = month.punched
+          ? "Πατήστε το όνομά σας. Φαίνονται μόνο ώρες που περάστηκαν στο tablet."
+          : "Σαρώστε ξανά το QR στην αρχική του tablet για να φανούν οι περασμένες ώρες.";
         listView.hidden = false;
         detailView.hidden = true;
         renderNames();
       }
 
-      function rosterMonth() {
-        const employees = (window.EMPLOYEES || [])
-          .filter((person) => person && person.active !== false)
-          .map((person) => ({
-            id: person.id,
-            name: person.name,
-            short: person.short || "",
-            hours: 0,
-            daysCount: 0,
-            days: [],
-          }));
-        return { employees };
-      }
-
-      async function refresh() {
-        try {
-          const response = await fetch("api/month", { cache: "no-store" });
-          if (!response.ok) throw new Error("month api");
-          month = await response.json();
-        } catch (_) {
-          if (!(month.employees && month.employees.length)) month = rosterMonth();
-        }
-        if (!(month.employees && month.employees.length)) {
-          throw new Error("no month data");
-        }
+      function loadMonth() {
+        const params = new URLSearchParams(location.search);
+        const fromQr = unpackPunches(params.get("h") || "");
+        const fromTablet = fromQr ? null : snapshotFromTabletStorage();
+        const source = fromQr || fromTablet;
+        month = source ? mergeRoster(source) : { employees: rosterPeople(), punched: false };
         if (selectedId && detailView.hidden === false) showPerson(selectedId);
-        else renderNames();
+        else showList();
       }
 
       namesEl.addEventListener("click", (event) => {
@@ -197,10 +353,7 @@
         localStorage.removeItem("store311-phone-id");
         showList();
       });
-      refresh().catch(() => {
-        namesEl.innerHTML = '<div class="day">Δεν βρέθηκαν ώρες. Ανοίξτε το εσωτερικό σύστημα διαχείρισης στον υπολογιστή.</div>';
-      });
-      setInterval(() => refresh().catch(() => {}), 4000);
+      loadMonth();
     </script>
   </body>
 </html>
